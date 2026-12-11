@@ -435,7 +435,7 @@ to stderr) and exit 0 by default — gating is opt-in.
 | `crawl` | 1 on an invalid servers file (including one without a `servers` list), two servers claiming one name or identity (nothing loaded), or any server failing (the others still load) · 1 before any server is launched when no backend is configured, the configuration conflicts or cannot be read, `TOOLGRAPH_BACKEND` is unknown, Neo4j is selected without the `neo4j` extra, or `NEO4J_URI` has a scheme, path, fragment or user info Toolgraph cannot use · 2 on a `--timeout` not above 0 or a catalog budget below 1 |
 | `ingest-manifest` | 1 on an unreadable or invalid file · 1 when the manifest is REJECTED (graph unchanged) |
 | `ingest-manifest --dry-run [--json]` | 0 when the manifest would apply · 1 when it would be rejected (the `--json` report is still printed) · 2 for `--json` without `--dry-run` |
-| `reset` | 0 · 1 without `--yes` (the refusal goes to stdout) |
+| `reset` | 0 · 1 without `--yes` (the refusal goes to stderr) |
 | `check-access --fail-on-deny` | 1 on `DENY` with `all_authorized: false` · 2 on `AGENT_NOT_FOUND` / `TOOL_NOT_FOUND` / `AMBIGUOUS_TOOL` · 0 otherwise (`ALLOW`, `NOT_GRANTED`, authorized-only `DENY`) |
 | `unsafe-tools --fail-on-violation` | 1 when any `violation` row remains in the printed output (with or without `--all`) |
 | `audit-report --fail-on-blocking` | 1 when `status` is `fail` (unsafe violations or drifted governed tools) |
@@ -449,13 +449,23 @@ to stderr) and exit 0 by default — gating is opt-in.
 | `review-candidates list/annotate` | 0 on valid JSON output · 1 on invalid/stale artifacts or I/O failure · 2 on invalid CLI arguments |
 | `example init` | 2 when the destination already exists |
 
-A command that writes a file (`init`, `preflight --out`, `control-preflight
---out`, `policy impact --output`, `policy compile`, `policy review-plan`,
-`policy propose --output`) or a review annotation warns on stderr and exits as
+A command that writes a file (`init`, `preflight --output`, `control-preflight
+--output`, `policy impact --output`, `policy compile`, `policy review-plan`,
+`policy propose --output`; `--out` stays accepted as a deprecated hidden alias
+on `preflight` and `control-preflight`) or a review annotation warns on stderr and exits as
 above when the file is published but its directory could not be fsynced. With
 that warning escalated to an error (`-W error`), it exits 1 with one `ERROR:`
 line and prints no receipt; the file or event is published, but its crash
 durability is uncertain.
+
+**Unknown-agent rule (ADR-0003 Decision 6):** direct agent query and compiler
+commands (`unsafe-tools`, `rank-features`, `eligible-tools`,
+`selection-explain`, `policy compile`, `policy review-plan`) print their
+diagnostic to stderr and exit 1 when the agent is absent. The deliberate exit-0
+exceptions are structured verdict/artifact commands whose output explicitly
+records an unresolved identity: `check-access` (`verdict: "AGENT_NOT_FOUND"`,
+exit 2 under `--fail-on-deny`), `preflight` (`decision: "unresolved_identity"`),
+and `policy impact` (unresolved rows; refused by `policy check` with exit 1).
 
 An error outside these classes exits 1 with a Python traceback instead of an
 `ERROR:` line.
