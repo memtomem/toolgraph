@@ -630,6 +630,39 @@ def test_reparenting_three_way_parity_impact_dry_run_and_ingest(backend_graph):
     assert actual_feature["risk_score"] == row["after"]["risk_score"]
     assert actual_feature["has_unbacked_edges"] == row["after"]["has_unbacked_edges"]
 
+    # 4. Dry-run diff also detects evidence-only provenance edits on existing CONTAINS edges
+    ev2 = Provenance(source="operator_asserted", confidence="high", evidence="doc:adr-0018-rev2")
+    ev_edited = reparented.model_copy(
+        update={
+            "resource_containment": [
+                ResourceContainment(parent=ROOT, child=SUB, provenance=ev2),
+                ResourceContainment(parent=SUB, child=LEAF, provenance=EV),
+            ]
+        }
+    )
+    ev_diff = dry_run_ingest(ev_edited)
+    assert ev_diff.applied is True
+    assert ev_diff.containment_added == []
+    assert ev_diff.containment_removed == []
+    assert ev_diff.provenance_modified == [
+        {
+            "kind": "containment",
+            "parent": ROOT,
+            "child": SUB,
+            "before": {
+                "source": "operator_asserted",
+                "confidence": "high",
+                "evidence": "doc:adr-0018",
+            },
+            "after": {
+                "source": "operator_asserted",
+                "confidence": "high",
+                "evidence": "doc:adr-0018-rev2",
+            },
+        }
+    ]
+    assert "Provenance modified: 1" in ev_diff.summary_text()
+
 
 def test_policy_impact_parity_unbacked_containment_exceptions_and_mixed_deny_order(backend_graph):
     """policy_impact._hypothetical agrees with live ingest on:

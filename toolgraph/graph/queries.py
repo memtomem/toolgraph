@@ -285,9 +285,9 @@ def _resource_path(tool: str, mode: str, resource: str, policy: str) -> str:
     return f"({tool}) -{mode}-> ({resource}) -GOVERNED_BY-> ({policy}:DENY)"
 
 
-def _extract_chain_uris(chain_nodes) -> list[str]:
-    """Extract ordered resource URIs from Neo4j Node objects, Ladybug dicts, or strings."""
-    return [node if isinstance(node, str) else node["uri"] for node in chain_nodes]
+def _extract_chain_uris(chain_nodes: list[str]) -> list[str]:
+    """Return ordered resource URIs from ``[n IN nodes(path) | n.uri]``."""
+    return list(chain_nodes)
 
 
 def _inherited_resource_path(tool: str, mode: str, chain: list[str], policy: str) -> str:
