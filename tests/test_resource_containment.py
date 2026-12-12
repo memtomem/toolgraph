@@ -631,7 +631,194 @@ def test_reparenting_three_way_parity_impact_dry_run_and_ingest(backend_graph):
     assert actual_feature["has_unbacked_edges"] == row["after"]["has_unbacked_edges"]
 
 
+def test_policy_impact_parity_unbacked_containment_exceptions_and_mixed_deny_order(backend_graph):
+    """policy_impact._hypothetical agrees with live ingest on:
+    (1) unbacked CONTAINS hop -> has_unbacked_edges == True,
+    (2) resource-specific ExpectedException on an inherited DENY -> authorized_but_governed,
+    (3) mixed direct + inherited DENY on the same tool -> identical direct-first path order."""
+    _seed_tools("write_leaf")
+    baseline = Governance(
+        agents=["bot"],
+        policies=[Policy(id="anc-deny", effect="DENY"), Policy(id="direct-deny", effect="DENY")],
+        grants=[AccessGrant(agent="bot", tool="fs::write_leaf", provenance=EV)],
+        data_access=[
+            DataAccess(tool="fs::write_leaf", resource=LEAF, mode="WRITES", provenance=EV)
+        ],
+    )
+    assert ingest_governance(baseline).warnings == []
+
+    # (1) Unbacked CONTAINS hop flags has_unbacked_edges on both preview and live ingest.
+    unbacked_contains = baseline.model_copy(
+        update={
+            "governed_resources": {ROOT: [GovernedByBinding(policy="anc-deny", provenance=EV)]},
+            "resource_containment": [
+                ResourceContainment(parent=ROOT, child=SUB, provenance=EV),
+                ResourceContainment(
+                    parent=SUB,
+                    child=LEAF,
+                    provenance=Provenance(source="operator_asserted", confidence="medium"),
+                ),
+            ],
+        }
+    )
+    preview_unbacked = build_policy_impact(
+        unbacked_contains,
+        agent="bot",
+        candidates=["fs::write_leaf"],
+        profile="strict",
+        created_at=datetime(2026, 12, 12, tzinfo=UTC),
+    )["rows"][0]["after"]
+    assert ingest_governance(unbacked_contains).warnings == []
+    actual_unbacked = selector.rank_features("bot", ["fs::write_leaf"])["features"][0]
+    assert preview_unbacked["has_unbacked_edges"] is True
+    assert actual_unbacked["has_unbacked_edges"] is True
+    assert preview_unbacked["evidence"] == actual_unbacked["deny_paths"]
+
+    # (2) Resource-specific ExpectedException on an inherited DENY matches on strict and review.
+    exc_gov = unbacked_contains.model_copy(
+        update={
+            "resource_containment": [
+                ResourceContainment(parent=ROOT, child=SUB, provenance=EV),
+                ResourceContainment(parent=SUB, child=LEAF, provenance=EV),
+            ],
+            "expected_exceptions": [
+                ExpectedException(
+                    agent="bot",
+                    tool="fs::write_leaf",
+                    policy="anc-deny",
+                    resource=LEAF,
+                    reason="approved-leaf-write",
+                )
+            ],
+        }
+    )
+    preview_strict = build_policy_impact(
+        exc_gov,
+        agent="bot",
+        candidates=["fs::write_leaf"],
+        profile="strict",
+        created_at=datetime(2026, 12, 12, tzinfo=UTC),
+    )["rows"][0]["after"]
+    preview_review = build_policy_impact(
+        exc_gov,
+        agent="bot",
+        candidates=["fs::write_leaf"],
+        profile="review",
+        created_at=datetime(2026, 12, 12, tzinfo=UTC),
+    )["rows"][0]["after"]
+    assert ingest_governance(exc_gov).warnings == []
+    actual_exc_feat = selector.rank_features("bot", ["fs::write_leaf"])["features"][0]
+    actual_exc_strict = selector.eligible_tools("bot", ["fs::write_leaf"], profile="strict")
+    actual_exc_review = selector.eligible_tools("bot", ["fs::write_leaf"], profile="review")
+    assert preview_strict["decision"] == "rejected"
+    assert preview_strict["reason"] == "DENY_GOVERNED"
+    assert actual_exc_strict["rejected"][0]["reason"] == "DENY_GOVERNED"
+    assert preview_review["decision"] == "eligible"
+    assert actual_exc_review["eligible"] == ["fs::write_leaf"]
+    assert preview_strict["risk_score"] == actual_exc_feat["risk_score"] == 0.2
+    assert preview_strict["has_unbacked_edges"] == actual_exc_feat["has_unbacked_edges"] is False
+    assert preview_strict["evidence"] == actual_exc_feat["deny_paths"]
+
+    # (3) Mixed direct + inherited DENY on the same tool keeps exact identical ordering.
+    mixed_gov = exc_gov.model_copy(
+        update={
+            "governed_resources": {
+                ROOT: [GovernedByBinding(policy="anc-deny", provenance=EV)],
+                LEAF: [GovernedByBinding(policy="direct-deny", provenance=EV)],
+            },
+            "expected_exceptions": [],
+        }
+    )
+    preview_mixed = build_policy_impact(
+        mixed_gov,
+        agent="bot",
+        candidates=["fs::write_leaf"],
+        profile="strict",
+        created_at=datetime(2026, 12, 12, tzinfo=UTC),
+    )["rows"][0]["after"]
+    assert ingest_governance(mixed_gov).warnings == []
+    actual_mixed = selector.rank_features("bot", ["fs::write_leaf"])["features"][0]
+    expected_paths = [
+        "(write_leaf) -WRITES-> (file:///data/sub/leaf.csv) -GOVERNED_BY-> (direct-deny:DENY)",
+        "(write_leaf) -WRITES-> (file:///data/sub/leaf.csv) "
+        "<-CONTAINS- (file:///data/sub) <-CONTAINS- (file:///data) "
+        "-GOVERNED_BY-> (anc-deny:DENY)",
+    ]
+    assert preview_mixed["evidence"] == actual_mixed["deny_paths"]
+    assert [row["path"] for row in preview_mixed["evidence"]] == expected_paths
+    assert [row["path"] for row in actual_mixed["deny_paths"]] == expected_paths
+
+
 # --- 8. v1 DB upgrade regression tests (Ladybug + Neo4j) ---
+
+
+def test_neo4j_v1_database_works_immediately_without_migration(
+    neo4j_container, monkeypatch, fresh_settings
+):
+    """A pre-ADR-0018 v1 Neo4j DB (schemaless relationship types, backend_schema_version=1)
+    passes schema checks and supports CONTAINS immediately without running init_schema()."""
+    from tests.conftest import TEST_PASSWORD
+
+    for name in ("TOOLGRAPH_BACKEND", "TOOLGRAPH_DB_PATH", "TOOLGRAPH_CONFIG"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(config, "_explicit_config_path", None)
+    monkeypatch.setitem(
+        vars(config),
+        "settings",
+        config.Settings(
+            backend="neo4j",
+            neo4j_uri=neo4j_container.get_connection_url(),
+            neo4j_user="neo4j",
+            neo4j_password=TEST_PASSWORD,
+            neo4j_database="neo4j",
+        ),
+    )
+    driver.close_driver()
+    try:
+        # Seed a genuine pre-ADR-0018 v1 Neo4j graph without calling init_schema() afterwards.
+        with driver.session() as s:
+            s.run("MATCH (n) DETACH DELETE n")
+            for stmt in schema.CONSTRAINTS:
+                s.run(stmt)
+            s.run(
+                "CREATE (:GraphMeta {id: 'singleton', instance_id: 'neo4j-v1', "
+                "generation: 5, backend_schema_version: 1})"
+            )
+            s.run("CREATE (:Agent {id: 'legacy-bot'})")
+            s.run("CREATE (:MCPServer {name: 'fs', transport: 'stdio'})")
+            s.run("CREATE (:Tool {key: 'fs::read_file', name: 'read_file', server: 'fs'})")
+            s.run(
+                "MATCH (s:MCPServer {name: 'fs'}), (t:Tool {key: 'fs::read_file'}) "
+                "CREATE (s)-[:EXPOSES {source: 'crawled', confidence: 'high', evidence: 'e'}]->(t)"
+            )
+
+        # Read-only check succeeds immediately with zero migration.
+        schema.check_backend_schema_version()
+        state = queries.graph_state()
+        assert state.instance_id == "neo4j-v1"
+        assert state.generation == 5
+        assert queries.agent_exists("legacy-bot") is True
+
+        # Containment ingest + inherited DENY work immediately without init_schema().
+        report = ingest_governance(
+            Governance(
+                agents=["legacy-bot"],
+                policies=[Policy(id="p", effect="DENY")],
+                grants=[AccessGrant(agent="legacy-bot", tool="fs::read_file", provenance=EV)],
+                data_access=[
+                    DataAccess(tool="fs::read_file", resource=LEAF, mode="READS", provenance=EV)
+                ],
+                governed_resources={ROOT: [GovernedByBinding(policy="p", provenance=EV)]},
+                resource_containment=[
+                    ResourceContainment(parent=ROOT, child=SUB, provenance=EV),
+                    ResourceContainment(parent=SUB, child=LEAF, provenance=EV),
+                ],
+            )
+        )
+        assert report.warnings == []
+        assert queries.check_access("legacy-bot", "fs::read_file")["verdict"] == "DENY"
+    finally:
+        driver.close_driver()
 
 
 def test_ladybug_v1_database_upgrades_in_place_without_data_loss(

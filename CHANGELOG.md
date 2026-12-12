@@ -4,6 +4,17 @@ All notable changes to Toolgraph are documented here.
 
 ## Unreleased
 
+### Upgrading from 0.4.1
+
+- **Ladybug databases (`CONTAINS` additive DDL, ADR-0018):** existing v1
+  Ladybug databases created by 0.4.1 lack the new `CONTAINS` relationship
+  table. After upgrading, every read-only CLI command and every MCP tool
+  rejects an un-upgraded Ladybug database with `SCHEMA_NOT_INITIALIZED`
+  (telling you to run `toolgraph init-schema`). Run `toolgraph init-schema`
+  (or any writer such as `crawl` or `ingest-manifest`) once per database to
+  add the `CONTAINS` table in place without erasing existing data. Existing
+  Neo4j v1 databases require no upgrade step.
+
 ### Changed
 
 - Stream purity now applies to non-JSON operational commands as well

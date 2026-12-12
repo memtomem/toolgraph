@@ -73,8 +73,8 @@ _BACKEND_MISCONFIGURED_MESSAGES = {
         "Ladybug database; see the server log."
     ),
     ConfigurationCause.SCHEMA_NOT_INITIALIZED: (
-        "Toolgraph backend is misconfigured: the graph schema is not initialized; "
-        "see the server log."
+        "Toolgraph backend is misconfigured: the graph schema is not initialized or incomplete "
+        "(run 'toolgraph init-schema'); see the server log."
     ),
     ConfigurationCause.SCHEMA_VERSION_MISMATCH: (
         "Toolgraph backend is misconfigured: the graph schema version does not match this "
@@ -323,7 +323,7 @@ def orphan_policies() -> dict:
 def unbacked_edges(include_grants: bool = False) -> dict:
     """Authored edges with no usable evidence pointer.
 
-    Default scope is READS/WRITES/GOVERNED_BY — load-bearing claims about the
+    Default scope is READS/WRITES/GOVERNED_BY/CONTAINS — load-bearing claims about the
     world. Pass ``include_grants=True`` to also surface CAN_CALL grants
     (intent declarations, usually noise unless your policy requires every
     grant to cite a change-request / runbook).

@@ -346,7 +346,7 @@ _DENY_ROUTES = (
         f"(anc)-[gov:GOVERNED_BY]->(p:Policy {{effect:'DENY'}})",
         "(exc.resource IS NULL OR exc.resource = r.uri)",
         "type(acc) AS mode, r.uri AS resource, anc.uri AS governed_resource, "
-        "nodes(path) AS chain_nodes, p.id AS policy, "
+        "[n IN nodes(path) | n.uri] AS chain_nodes, p.id AS policy, "
         "acc.source AS source, acc.confidence AS confidence, acc.evidence AS evidence, "
         "gov.source AS gov_source, gov.confidence AS gov_confidence, gov.evidence AS gov_evidence",
         "agent, tool, resource, governed_resource, tool_key, policy, mode",
@@ -801,7 +801,7 @@ def unbacked_edges(include_grants: bool = False) -> list[dict]:
     not a factual claim about the world, so requiring evidence on every grant
     pollutes the output with un-fixable rows. Pass ``include_grants=True`` to
     audit grants too (useful when grants should reference a ticket / change
-    request). The remaining edges (READS/WRITES/GOVERNED_BY) are claims about
+    request). The remaining edges (READS/WRITES/GOVERNED_BY/CONTAINS) are claims about
     what the world does or which policy applies, and SHOULD carry evidence.
     """
     edge_types = (
