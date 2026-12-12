@@ -9,6 +9,7 @@ not-found/ambiguous verdicts so a typo can't pass as a clean run.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -37,7 +38,7 @@ from toolgraph.models import (
     ResourceRecord,
     ToolRecord,
 )
-from toolgraph.redaction import WITHHELD, display_path
+from toolgraph.redaction import PATH_WITHHELD, WITHHELD, display_path
 
 
 def _seed(exceptions: list[ExpectedException] | None = None) -> None:
@@ -818,3 +819,375 @@ def test_crawl_launches_no_server_when_the_backend_is_unusable(tmp_path):
     )
     assert launched.stdout.startswith("Crawling 1 server(s)"), launched.stderr
     assert marker.exists()
+
+
+# --- ADR-0003 Decisions 4-6 (#272, #273, #274) --------------------------
+
+
+def test_crawl_sends_errors_and_warnings_to_stderr(backend_graph, tmp_path, monkeypatch):
+    """#272 / ADR-0003 Decision 4: crawl diagnostics stay off stdout."""
+    from toolgraph.models import ServerSpec
+
+    _seed()
+    servers = tmp_path / "servers.yaml"
+    servers.write_text(
+        yaml.safe_dump(
+            {
+                "servers": [
+                    {"name": "sample", "transport": "stdio", "command": "echo"},
+                    {"transport": "stdio", "command": "broken-cmd"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    # sample drops read_file (still governed -> orphan warning) and broken-cmd fails unnamed
+    # (triggers both [error] and "fleet reconciliation skipped" [warn]).
+    monkeypatch.setattr(
+        cli,
+        "crawl_all",
+        lambda specs, *, timeout, budget: (
+            [
+                CrawlResult(
+                    server_name="sample", transport="stdio", tools=[ToolRecord(name="free_tool")]
+                )
+            ],
+            [(ServerSpec(transport="stdio", command="broken-cmd"), "RuntimeError: boom")],
+        ),
+    )
+
+    result = CliRunner().invoke(cli.app, ["crawl", "--servers", str(servers)])
+
+    assert result.exit_code == 1
+    assert "[ok] sample" in result.stdout
+    assert "Graph now:" in result.stdout
+    assert "[error]" not in result.stdout
+    assert "[warn]" not in result.stdout
+    assert "[error]" in result.stderr
+    assert "[warn]" in result.stderr
+    assert "sample::read_file" in result.stderr
+    assert "fleet reconciliation skipped" in result.stderr
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["ingest", "dry-run"])
+def test_ingest_manifest_sends_rejections_and_notices_to_stderr(backend_graph, tmp_path, dry_run):
+    """#272 / ADR-0003 Decision 4: rejections, warnings, and drift notices go to stderr."""
+    _seed()
+    # 1. Rejection: stdout stays empty, headline + warnings go to stderr.
+    bad = tmp_path / "bad.yaml"
+    bad.write_text(
+        yaml.safe_dump(
+            {
+                "agents": ["planner"],
+                "policies": [{"id": "pii-deny", "effect": "DENY"}],
+                "grants": [{"agent": "planner", "tool": "sample::no_such_tool"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    args = ["ingest-manifest", "--governance", str(bad)] + (["--dry-run"] if dry_run else [])
+    rejected = CliRunner().invoke(cli.app, args)
+    assert rejected.exit_code == 1
+    assert rejected.stdout == ""
+    assert "REJECTED" in rejected.stderr
+    assert "[warn]" in rejected.stderr
+
+    # 2. Clean apply with a drift notice: notice goes to stderr, summary stays on stdout.
+    loader.load_crawl_result(
+        CrawlResult(server_name="sample", transport="stdio", tools=[ToolRecord(name="free_tool")])
+    )
+    drifted = tmp_path / "drifted.yaml"
+    drifted.write_text(
+        yaml.safe_dump(
+            {
+                "agents": ["planner"],
+                "policies": [{"id": "pii-deny", "effect": "DENY"}],
+                "grants": [{"agent": "planner", "tool": "sample::read_file"}],
+                "data_access": [
+                    {"tool": "sample::read_file", "resource": CSV, "mode": "READS"},
+                ],
+                "governed_by": {CSV: ["pii-deny"]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    args = ["ingest-manifest", "--governance", str(drifted)] + (["--dry-run"] if dry_run else [])
+    applied = CliRunner().invoke(cli.app, args)
+    assert applied.exit_code == 0, applied.output
+    assert "[info]" not in applied.stdout
+    assert "DRIFT" not in applied.stdout
+    assert "[info]" in applied.stderr
+    assert "DRIFT" in applied.stderr
+
+
+def test_reset_without_yes_sends_refusal_to_stderr(backend_graph):
+    """#272 / ADR-0003 Decision 4: reset refusal goes to stderr, not stdout."""
+    result = CliRunner().invoke(cli.app, ["reset"])
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr.strip() == "Refusing to wipe the graph without --yes"
+
+
+@pytest.mark.parametrize(
+    ("cmd", "extra_args"),
+    [
+        (["preflight"], ["planner", "sample::free_tool", "--run-id", "r1"]),
+        (["control-preflight"], ["{plan}"]),
+    ],
+    ids=["preflight", "control-preflight"],
+)
+def test_canonical_output_flag_and_hidden_out_alias(violating, tmp_path, cmd, extra_args):
+    """#273 / ADR-0003 Decision 5: --output/-o are canonical; --out is a hidden alias."""
+    from tests._helpers import control_plan_raw
+
+    plan = tmp_path / "plan.json"
+    plan.write_bytes(control_plan_raw())
+    resolved = [arg.replace("{plan}", str(plan)) for arg in extra_args]
+    runner = CliRunner()
+
+    help_res = runner.invoke(cli.app, [*cmd, "--help"])
+    assert help_res.exit_code == 0
+    help_text = flat_output(help_res.stdout)
+    assert "--output" in help_text and "-o" in help_text
+    assert "--out " not in help_text and "--out\n" not in help_text
+
+    # Canonical --output, short -o, and deprecated hidden --out all work.
+    for flag, name in (("--output", "a.json"), ("-o", "b.json"), ("--out", "c.json")):
+        dest = tmp_path / name
+        res = runner.invoke(cli.app, [*cmd, *resolved, flag, str(dest)])
+        assert res.exit_code == 0, res.output
+        assert dest.exists()
+        assert res.stdout.startswith("{\n  ")
+        receipt = json.loads(res.stdout)
+        assert receipt["output"] == str(dest)
+        assert (
+            receipt["artifact_digest"] == "sha256:" + hashlib.sha256(dest.read_bytes()).hexdigest()
+        )
+        assert res.stderr == ""
+
+    # Combining --output and --out is a usage error (exit 2).
+    conflict = runner.invoke(
+        cli.app,
+        [*cmd, *resolved, "--output", str(tmp_path / "x.json"), "--out", str(tmp_path / "y.json")],
+    )
+    assert conflict.exit_code == 2
+    assert conflict.stdout == ""
+    assert "Invalid value for '--out': cannot be combined with --output" in flat_output(
+        conflict.stderr
+    )
+
+
+def _accepted_review_report(path: Path) -> Path:
+    from toolgraph.review_candidates import annotate_candidate, list_candidates
+
+    path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "kind": "tracegraph.review-candidates",
+                "candidates": [
+                    {
+                        "run_id": "run-1",
+                        "pattern_id": "repeated-failure",
+                        "pattern_version": 1,
+                        "tool_key": "sample::read_file",
+                        "artifact_digest": f"sha256:{'b' * 64}",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    cid = list_candidates(path)["candidates"][0]["candidate_id"]
+    annotate_candidate(path, cid, disposition="accepted", reviewer="ops")
+    return path
+
+
+def test_file_writing_receipts_are_indented_json_and_hide_secret_paths(
+    violating, tmp_path, monkeypatch
+):
+    """#273 / ADR-0003 Decision 5: all six user-named output-file commands share indented
+    JSON receipts and pass `output` through `display_path` so credential-shaped paths never leak."""
+    from tests._helpers import control_plan_raw
+
+    secret_dir = tmp_path / "token=QXZQ"
+    secret_dir.mkdir()
+    runner = CliRunner()
+
+    plan = tmp_path / "plan.json"
+    plan.write_bytes(control_plan_raw())
+    manifest = tmp_path / "proposed.yaml"
+    manifest.write_text(
+        yaml.safe_dump(
+            {
+                "agents": ["planner", "loner"],
+                "policies": [{"id": "pii-deny", "effect": "DENY"}],
+                "grants": [{"agent": "planner", "tool": "sample::free_tool"}],
+                "data_access": [{"tool": "sample::read_file", "resource": CSV, "mode": "READS"}],
+                "governed_by": {CSV: ["pii-deny"]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    review_report = _accepted_review_report(tmp_path / "candidates.json")
+    monkeypatch.setattr(
+        cli,
+        "run_propose",
+        lambda *a, **k: (
+            {"additions": [{"agent": "planner", "tool": "sample::free_tool"}]},
+            "# P\n",
+        ),
+    )
+
+    cases = [
+        (
+            "preflight",
+            ["preflight", "planner", "sample::free_tool", "--run-id", "r1", "-o"],
+            secret_dir / "preflight.json",
+            "artifact_digest",
+            True,
+        ),
+        (
+            "control-preflight",
+            ["control-preflight", str(plan), "-o"],
+            secret_dir / "control.json",
+            "artifact_digest",
+            True,
+        ),
+        (
+            "policy-impact",
+            [
+                "policy",
+                "impact",
+                str(manifest),
+                "sample::free_tool",
+                "--agent",
+                "planner",
+                "--format",
+                "json",
+                "-o",
+            ],
+            secret_dir / "impact.json",
+            "artifact_digest",
+            True,
+        ),
+        (
+            "policy-compile",
+            ["policy", "compile", "--agent", "planner", "-o"],
+            secret_dir / "bundle.json",
+            "bundle_digest",
+            False,
+        ),
+        (
+            "policy-review-plan",
+            ["policy", "review-plan", str(review_report), "--agent", "planner", "-o"],
+            secret_dir / "review-plan.json",
+            "artifact_digest",
+            True,
+        ),
+        (
+            "policy-propose",
+            ["policy", "propose", str(manifest), str(plan), "-o"],
+            secret_dir / "proposal.md",
+            "artifact_digest",
+            True,
+        ),
+    ]
+
+    for label, base_args, dest, digest_key, prefixed in cases:
+        res = runner.invoke(cli.app, [*base_args, str(dest)])
+        assert res.exit_code == 0, f"{label}: {res.output}"
+        assert dest.exists(), label
+        assert res.stdout.startswith("{\n  "), f"{label}: receipt must be indented JSON"
+        assert "QXZQ" not in res.stdout and "QXZQ" not in res.stderr, label
+        receipt = json.loads(res.stdout)
+        assert receipt["output"] == PATH_WITHHELD, label
+        expected_hex = hashlib.sha256(dest.read_bytes()).hexdigest()
+        expected_digest = f"sha256:{expected_hex}" if prefixed else expected_hex
+        assert receipt[digest_key] == expected_digest, label
+        if label == "policy-impact":
+            assert "graph_state" in receipt
+            assert receipt["agent"] == "planner"
+            assert receipt["format"] == "json"
+        if label == "policy-propose":
+            assert receipt["kind"] == "toolgraph.policy-proposal"
+            assert receipt["additions"] == 1
+
+
+def test_profile_option_help_is_shared_across_all_commands():
+    """#273 / ADR-0003 Decision 5: every --profile command shares one help string."""
+    runner = CliRunner()
+    commands = [
+        ["eligible-tools"],
+        ["selection-explain"],
+        ["preflight"],
+        ["control-preflight"],
+        ["policy", "impact"],
+        ["policy", "compile"],
+        ["policy", "review-plan"],
+    ]
+    for cmd in commands:
+        res = runner.invoke(cli.app, [*cmd, "--help"])
+        assert res.exit_code == 0, cmd
+        text = " ".join(flat_output(res.stdout).split())
+        assert cli._PROFILE_HELP in text, (cmd, text)
+
+
+def test_unknown_agent_contract_matrix(violating, tmp_path):
+    """#274 / ADR-0003 Decision 6: pin default exit-1 rule and explicit exit-0 exceptions."""
+    runner = CliRunner()
+    report = _accepted_review_report(tmp_path / "candidates.json")
+    manifest = tmp_path / "proposed.yaml"
+    manifest.write_text(yaml.safe_dump({"agents": ["planner"]}), encoding="utf-8")
+
+    # Default rule: direct agent queries and compilers exit 1, stderr diagnostic, empty stdout.
+    fail_cases = [
+        ["unsafe-tools", "ghost"],
+        ["rank-features", "ghost", "sample::free_tool"],
+        ["eligible-tools", "ghost", "sample::free_tool"],
+        ["selection-explain", "ghost", "sample::free_tool"],
+        ["policy", "compile", "--agent", "ghost", "-o", str(tmp_path / "b.json")],
+        [
+            "policy",
+            "review-plan",
+            str(report),
+            "--agent",
+            "ghost",
+            "-o",
+            str(tmp_path / "rp.json"),
+        ],
+    ]
+    for args in fail_cases:
+        res = runner.invoke(cli.app, args)
+        assert res.exit_code == 1, (args, res.output)
+        assert res.stdout == "", (args, res.stdout)
+        assert res.stderr.strip() != "", (args, res.stderr)
+
+    # Explicit exceptions: exit 0 with structured unresolved/not-found output.
+    ca = runner.invoke(cli.app, ["check-access", "ghost", "sample::free_tool"])
+    assert ca.exit_code == 0 and json.loads(ca.stdout)["verdict"] == "AGENT_NOT_FOUND"
+    ca_gate = runner.invoke(
+        cli.app, ["check-access", "ghost", "sample::free_tool", "--fail-on-deny"]
+    )
+    assert ca_gate.exit_code == 2
+
+    pf = runner.invoke(cli.app, ["preflight", "ghost", "sample::free_tool", "--run-id", "r1"])
+    assert pf.exit_code == 0 and json.loads(pf.stdout)["decision"] == "unresolved_identity"
+
+    imp = runner.invoke(
+        cli.app,
+        [
+            "policy",
+            "impact",
+            str(manifest),
+            "sample::free_tool",
+            "--agent",
+            "ghost",
+            "--format",
+            "json",
+        ],
+    )
+    assert imp.exit_code == 0
+    imp_data = json.loads(imp.stdout)
+    assert imp_data["regression_ready"] is False
+    assert imp_data["rows"][0]["change"] == "unresolved"

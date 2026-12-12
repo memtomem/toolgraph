@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from enum import StrEnum
 from importlib.resources import as_file, files
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn
 
 import typer
 import yaml
@@ -492,9 +492,9 @@ def crawl(
             f"({len(result.tools)} tools, {len(result.resources)} resources)"
         )
         for w in warnings:
-            typer.echo(f"    [warn] {w}")
+            typer.echo(f"    [warn] {w}", err=True)
     for spec, error in failures:
-        typer.echo(f"  [error] {spec_label(spec)}: {error}")
+        typer.echo(f"  [error] {spec_label(spec)}: {error}", err=True)
 
     if prune:
         keep, blockers = fleet_keep_names(specs, results, failures)
@@ -504,14 +504,15 @@ def crawl(
                 f"{', '.join(sorted(blockers))} have no `name:` override in "
                 f"{display_path(path)}, so a crawl failure cannot be told apart from a "
                 "removed server — add `name:` to keep reconciliation running "
-                "through failures"
+                "through failures",
+                err=True,
             )
         else:
             retired, warnings = loader.retire_unlisted_servers(keep)
             for name in retired:
                 typer.echo(f"  retired {name!r}: no longer in {display_path(path)}")
             for w in warnings:
-                typer.echo(f"    [warn] {w}")
+                typer.echo(f"    [warn] {w}", err=True)
 
     counts = loader.graph_counts()
     typer.echo(f"Graph now: {counts}")
@@ -570,15 +571,16 @@ def ingest_manifest(
         if report.warnings:
             typer.echo(
                 f"DRY-RUN REJECTED — manifest at {display_path(path)} would not apply "
-                "(graph unchanged)"
+                "(graph unchanged)",
+                err=True,
             )
             for w in report.warnings:
-                typer.echo(f"  [warn] {redact_text(w)}")
+                typer.echo(f"  [warn] {redact_text(w)}", err=True)
             for n in report.notices:
-                typer.echo(f"  [info] {redact_text(n)}")
+                typer.echo(f"  [info] {redact_text(n)}", err=True)
             raise typer.Exit(code=1)
         for n in report.notices:
-            typer.echo(f"  [info] {redact_text(n)}")
+            typer.echo(f"  [info] {redact_text(n)}", err=True)
         typer.echo(f"DRY-RUN: manifest at {display_path(path)} would apply cleanly")
         typer.echo(report.summary_text())
         return
@@ -588,14 +590,17 @@ def ingest_manifest(
         # Ingest is atomic: any warning rejects the whole manifest. Reflect
         # that in the headline so an operator with a typo doesn't read
         # "Ingested" as success.
-        typer.echo(f"REJECTED — manifest at {display_path(path)} not applied (graph unchanged)")
+        typer.echo(
+            f"REJECTED — manifest at {display_path(path)} not applied (graph unchanged)",
+            err=True,
+        )
         for w in report.warnings:
-            typer.echo(f"  [warn] {redact_text(w)}")
+            typer.echo(f"  [warn] {redact_text(w)}", err=True)
         for n in report.notices:
-            typer.echo(f"  [info] {redact_text(n)}")
+            typer.echo(f"  [info] {redact_text(n)}", err=True)
         raise typer.Exit(code=1)
     for n in report.notices:
-        typer.echo(f"  [info] {redact_text(n)}")
+        typer.echo(f"  [info] {redact_text(n)}", err=True)
     typer.echo(f"Ingested governance from {display_path(path)}")
     typer.echo(f"Governance now: {governance_counts()}")
 
@@ -614,7 +619,7 @@ def reset(
     erased and still marked; once no reset process is left, re-run to finish.
     """
     if not yes:
-        typer.echo("Refusing to wipe the graph without --yes")
+        typer.echo("Refusing to wipe the graph without --yes", err=True)
         raise typer.Exit(code=1)
     schema.reset_graph()
     typer.echo("Graph cleared.")
@@ -833,6 +838,42 @@ def audit_report(
         raise typer.Exit(code=1)
 
 
+_PROFILE_HELP = "Named selector profile: strict (production default) / review / explore."
+
+
+def _profile_option() -> Any:
+    return typer.Option(selector.DEFAULT_PROFILE, "--profile", help=_PROFILE_HELP)
+
+
+def _resolve_output_option(output: Path | None, out_alias: Path | None) -> Path | None:
+    if output is not None and out_alias is not None:
+        raise typer.BadParameter("cannot be combined with --output", param_hint=["--out"])
+    return output if output is not None else out_alias
+
+
+def _emit_receipt(
+    *,
+    kind: str,
+    output: Path,
+    digest_key: str,
+    digest: str,
+    extra: dict[str, Any] | None = None,
+) -> None:
+    """Emit the canonical indented JSON receipt on stdout for a written file.
+
+    Always passes ``output`` through ``display_path`` so a credential-shaped
+    destination path never leaks into the receipt (ADR-0003 Decision 5).
+    """
+    receipt: dict[str, Any] = {
+        "kind": kind,
+        "output": display_path(output),
+        digest_key: digest,
+    }
+    if extra:
+        receipt.update(extra)
+    typer.echo(json.dumps(receipt, indent=2))
+
+
 def _selector_profile(profile: str) -> str:
     if problem := selector.profile_error(profile):
         # A list hint is quoted ('--profile'), like the hints Click derives.
@@ -883,11 +924,7 @@ def rank_features(agent: str, candidates: list[str]) -> None:
 def eligible_tools(
     agent: str,
     candidates: list[str],
-    profile: str = typer.Option(
-        selector.DEFAULT_PROFILE,
-        "--profile",
-        help="Named rule set: strict (production default) / review / explore.",
-    ),
+    profile: str = _profile_option(),
 ) -> None:
     """Hard-filter CANDIDATES with reject reasons + policy-evidence paths.
 
@@ -905,11 +942,7 @@ def eligible_tools(
 def selection_explain(
     agent: str,
     tool: str,
-    profile: str = typer.Option(
-        selector.DEFAULT_PROFILE,
-        "--profile",
-        help="Named rule set: strict (production default) / review / explore.",
-    ),
+    profile: str = _profile_option(),
 ) -> None:
     """Compact human-readable reasons why TOOL is eligible/rejected for AGENT."""
     _selector_profile(profile)
@@ -922,18 +955,18 @@ def selection_explain(
 def preflight(
     agent: str,
     candidates: list[str],
-    profile: str = typer.Option(
-        selector.DEFAULT_PROFILE,
-        "--profile",
-        help="Named selector profile: strict / review / explore.",
-    ),
+    profile: str = _profile_option(),
     run_id: str = typer.Option(..., "--run-id", help="Stable ecosystem run identifier."),
     features: bool = typer.Option(False, "--features", help="Include selector feature rows."),
-    out: Path | None = typer.Option(None, "--out", help="Write the JSON artifact to this path."),
+    output: Path | None = typer.Option(
+        None, "--output", "-o", help="Write the JSON artifact to this path."
+    ),
+    out: Path | None = typer.Option(None, "--out", hidden=True),
 ) -> None:
     """Produce an advisory preflight artifact for a candidate tool batch."""
     _selector_profile(profile)
     _bounded_candidates(candidates)
+    target = _resolve_output_option(output, out)
     try:
         artifact = build_preflight(
             agent=agent,
@@ -946,28 +979,27 @@ def preflight(
         # as often as by consumers. The digest covers the exact bytes on disk, so a
         # consumer can verify it with sha256sum without re-serializing.
         payload = json.dumps(artifact, indent=2) + "\n"
-        if out is None:
+        if target is None:
             typer.echo(payload, nl=False)
             return
-        atomic_write_private(out, payload.encode("utf-8"))
+        payload_bytes = payload.encode("utf-8")
+        atomic_write_private(target, payload_bytes)
     except (RuntimeError, OSError, ValueError) as exc:
         _fail(exc)
-    typer.echo(
-        json.dumps(
-            {
-                "kind": artifact["kind"],
-                "output": str(out),
-                "artifact_digest": sha256_prefixed(payload.encode("utf-8")),
-                "run_id": artifact["run_id"],
-                "graph_generation": artifact["graph_generation"],
-                "agent": artifact["agent"],
-                "profile": artifact["profile"],
-                "decision": artifact["decision"],
-                "eligible": len(artifact["eligible"]),
-                "rejected": len(artifact["rejected"]),
-            },
-            indent=2,
-        )
+    _emit_receipt(
+        kind=artifact["kind"],
+        output=target,
+        digest_key="artifact_digest",
+        digest=sha256_prefixed(payload_bytes),
+        extra={
+            "run_id": artifact["run_id"],
+            "graph_generation": artifact["graph_generation"],
+            "agent": artifact["agent"],
+            "profile": artifact["profile"],
+            "decision": artifact["decision"],
+            "eligible": len(artifact["eligible"]),
+            "rejected": len(artifact["rejected"]),
+        },
     )
 
 
@@ -975,17 +1007,15 @@ def preflight(
 @_reports_backend_outage
 def control_preflight(
     plan: Path = typer.Argument(..., help="Body-free toolgraph.control-plan JSON file."),
-    profile: str = typer.Option(
-        selector.DEFAULT_PROFILE,
-        "--profile",
-        help="Named selector profile: strict / review / explore.",
+    profile: str = _profile_option(),
+    output: Path | None = typer.Option(
+        None, "--output", "-o", help="Write the private canonical JSON artifact to this path."
     ),
-    out: Path | None = typer.Option(
-        None, "--out", help="Write the private canonical JSON artifact to this path."
-    ),
+    out: Path | None = typer.Option(None, "--out", hidden=True),
 ) -> None:
     """Validate and evaluate one bounded orchestration control plan."""
     _selector_profile(profile)
+    target = _resolve_output_option(output, out)
     try:
         # Bounded read: MAX_PLAN_BYTES must limit memory, not just validation
         # cost, and a stat-then-read pair would be a TOCTOU.
@@ -995,29 +1025,27 @@ def control_preflight(
             raise ControlPlanError(f"control plan exceeds the {MAX_PLAN_BYTES}-byte input limit")
         artifact = build_control_preflight(raw_plan, profile=profile)
         payload = canonical_json_bytes(artifact)
-        if out is not None:
-            atomic_write_private(out, payload)
+        if target is not None:
+            atomic_write_private(target, payload)
     except (ControlPlanError, RuntimeError, OSError, ValueError) as exc:
         _fail(exc)
-    if out is None:
+    if target is None:
         typer.echo(payload.decode(), nl=False)
         return
-    typer.echo(
-        json.dumps(
-            {
-                "kind": artifact["kind"],
-                "output": str(out),
-                "artifact_digest": sha256_prefixed(payload),
-                "plan_digest": artifact["plan_digest"],
-                "run_id": artifact["run_id"],
-                "graph_state": artifact["graph_state"],
-                "profile": artifact["profile"],
-                "decision": artifact["decision"],
-                "findings": len(artifact["findings"]),
-                "evaluations": len(artifact["evaluations"]),
-            },
-            indent=2,
-        )
+    _emit_receipt(
+        kind=artifact["kind"],
+        output=target,
+        digest_key="artifact_digest",
+        digest=sha256_prefixed(payload),
+        extra={
+            "plan_digest": artifact["plan_digest"],
+            "run_id": artifact["run_id"],
+            "graph_state": artifact["graph_state"],
+            "profile": artifact["profile"],
+            "decision": artifact["decision"],
+            "findings": len(artifact["findings"]),
+            "evaluations": len(artifact["evaluations"]),
+        },
     )
 
 
@@ -1029,17 +1057,13 @@ def policy_impact(
         ..., help="Explicit tool refs; qualified keys preferred."
     ),
     agent: str = typer.Option(..., "--agent", help="Agent whose selector decisions are compared."),
-    profile: str = typer.Option(
-        selector.DEFAULT_PROFILE,
-        "--profile",
-        help="Named rule set: strict (production default) / review / explore.",
-    ),
+    profile: str = _profile_option(),
     format: AuditReportFormat = typer.Option(
         AuditReportFormat.markdown,
         "--format",
         help="Output format: json (automation) or markdown (human review).",
     ),
-    output: Path | None = typer.Option(None, "--output", help="Private report destination."),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Private report destination."),
     strict_drift: bool = typer.Option(
         False,
         "--strict-drift",
@@ -1075,13 +1099,22 @@ def policy_impact(
         )
         if output is None:
             typer.echo(payload.decode("utf-8"), nl=False)
-        else:
-            digest = atomic_write_private(output, payload)
-            typer.echo(
-                json.dumps({"output": str(output), "digest": digest, "kind": report["kind"]})
-            )
+            return
+        atomic_write_private(output, payload)
     except (RuntimeError, OSError, ValueError, yaml.YAMLError) as exc:
         _fail(exc)
+    _emit_receipt(
+        kind=report["kind"],
+        output=output,
+        digest_key="artifact_digest",
+        digest=sha256_prefixed(payload),
+        extra={
+            "graph_state": report["graph_state"],
+            "agent": report["agent"],
+            "profile": report["profile"],
+            "format": format.value,
+        },
+    )
 
 
 @policy_app.command("check")
@@ -1111,12 +1144,8 @@ def policy_check(
 @_reports_backend_outage
 def policy_compile(
     agent: str = typer.Option(..., "--agent", help="Authored agent identity."),
-    profile: str = typer.Option(
-        selector.DEFAULT_PROFILE,
-        "--profile",
-        help="Named selector profile: strict / review / explore.",
-    ),
-    output: Path = typer.Option(..., "--output", help="Private policy bundle path."),
+    profile: str = _profile_option(),
+    output: Path = typer.Option(..., "--output", "-o", help="Private policy bundle path."),
 ) -> None:
     """Compile a product-neutral policy bundle for an enforcement gateway."""
     _selector_profile(profile)
@@ -1126,20 +1155,18 @@ def policy_compile(
         digest = atomic_write_private(output, payload)
     except (PolicyBundleError, RuntimeError, OSError, ValueError) as exc:
         _fail(exc)
-    typer.echo(
-        json.dumps(
-            {
-                "kind": artifact["kind"],
-                "output": str(output),
-                "bundle_digest": digest,
-                "graph_state": artifact["graph_state"],
-                "agent": artifact["agent"],
-                "profile": artifact["profile"],
-                "eligible": sum(t["decision"] == "eligible" for t in artifact["tools"]),
-                "rejected": sum(t["decision"] == "rejected" for t in artifact["tools"]),
-            },
-            indent=2,
-        )
+    _emit_receipt(
+        kind=artifact["kind"],
+        output=output,
+        digest_key="bundle_digest",
+        digest=digest,
+        extra={
+            "graph_state": artifact["graph_state"],
+            "agent": artifact["agent"],
+            "profile": artifact["profile"],
+            "eligible": sum(t["decision"] == "eligible" for t in artifact["tools"]),
+            "rejected": sum(t["decision"] == "rejected" for t in artifact["tools"]),
+        },
     )
 
 
@@ -1148,17 +1175,13 @@ def policy_compile(
 def policy_review_plan(
     report: Path = typer.Argument(..., help="Tracegraph review-candidate report."),
     agent: str = typer.Option(..., "--agent", help="Authored agent identity."),
-    profile: str = typer.Option(
-        selector.DEFAULT_PROFILE,
-        "--profile",
-        help="Named selector profile: strict / review / explore.",
-    ),
+    profile: str = _profile_option(),
     annotations: Path | None = typer.Option(
         None,
         "--annotations",
         help="Annotation sidecar (default: REPORT.toolgraph-review.json).",
     ),
-    output: Path = typer.Option(..., "--output", help="Private review-plan artifact path."),
+    output: Path = typer.Option(..., "--output", "-o", help="Private review-plan artifact path."),
 ) -> None:
     """Project accepted trace evidence into a human-required policy work plan."""
     _selector_profile(profile)
@@ -1173,20 +1196,18 @@ def policy_review_plan(
         atomic_write_private(output, payload)
     except (PolicyReviewPlanError, RuntimeError, OSError, ValueError) as exc:
         _fail(exc)
-    typer.echo(
-        json.dumps(
-            {
-                "kind": artifact["kind"],
-                "output": str(output),
-                "artifact_digest": sha256_prefixed(payload),
-                "graph_state": artifact["graph_state"],
-                "agent": artifact["agent"],
-                "profile": artifact["profile"],
-                "candidates": len(artifact["candidates"]),
-                "decision_mode": artifact["decision_mode"],
-            },
-            indent=2,
-        )
+    _emit_receipt(
+        kind=artifact["kind"],
+        output=output,
+        digest_key="artifact_digest",
+        digest=sha256_prefixed(payload),
+        extra={
+            "graph_state": artifact["graph_state"],
+            "agent": artifact["agent"],
+            "profile": artifact["profile"],
+            "candidates": len(artifact["candidates"]),
+            "decision_mode": artifact["decision_mode"],
+        },
     )
 
 
@@ -1236,11 +1257,20 @@ def policy_propose(
     if json_output:
         typer.echo(json.dumps(proposal, indent=2))
     elif output is not None:
+        rendered_bytes = rendered.encode("utf-8")
         try:
-            atomic_write_private(output, rendered.encode("utf-8"))
+            atomic_write_private(output, rendered_bytes)
         except OSError as exc:
             _fail(exc)
-        typer.echo(f"Wrote proposal to {display_path(output)}")
+        _emit_receipt(
+            kind="toolgraph.policy-proposal",
+            output=output,
+            digest_key="artifact_digest",
+            digest=sha256_prefixed(rendered_bytes),
+            # ``get`` tolerates test stubs that omit ``additions`` while real
+            # ``run_propose`` output always populates the list.
+            extra={"additions": len(proposal.get("additions", []))},
+        )
     else:
         typer.echo(rendered, nl=False)
 

@@ -99,10 +99,13 @@ for URI credentials/query data and credential-shaped free text. Display
 escaping makes Unicode control/format characters and line/paragraph separators
 visible, and distinguishes their escapes from literal backslash text. Executable
 JSON identities are unchanged; evidence JSON still decodes to its original values.
-Files written via `--output` use the private atomic writer (0600); stdout follows
-the caller's storage permissions. Output cannot overwrite the input manifest,
-including symlink or hardlink aliases. Existing structural dry-run and bundle
-schemas are unchanged.
+Files written via `--output` (`-o`) use the private atomic writer (0600); stdout
+follows the caller's storage permissions. Writing to `--output` prints an
+indented JSON receipt on stdout carrying `kind`, redacted `output`,
+`artifact_digest` (`sha256:...` of the exact bytes written), `graph_state`,
+`agent`, `profile`, and `format` (ADR-0003 Decision 5). Output cannot overwrite
+the input manifest, including symlink or hardlink aliases. Existing structural
+dry-run and bundle schemas are unchanged.
 
 See [Proposed ADR-0015](adr/0015-policy-impact-preview.md) for the evaluation
 boundary.
