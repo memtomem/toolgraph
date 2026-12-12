@@ -1267,6 +1267,8 @@ def policy_propose(
             output=output,
             digest_key="artifact_digest",
             digest=sha256_prefixed(rendered_bytes),
+            # ``get`` tolerates test stubs that omit ``additions`` while real
+            # ``run_propose`` output always populates the list.
             extra={"additions": len(proposal.get("additions", []))},
         )
     else:

@@ -279,11 +279,11 @@ step-by-step block does not produce:
 ```bash
 # advisory run artifact for syncmill/tracegraph correlation
 uv run toolgraph preflight public-bot filesystem::read_file filesystem::list_directory \
-  --profile review --run-id <run-id> --out preflight.json
+  --profile review --run-id <run-id> --output preflight.json
 
 # body-free orchestration topology + principal/tool-surface preflight
 uv run toolgraph control-preflight <control-plan.json> \
-  --profile review --out control-preflight.json
+  --profile review --output control-preflight.json
 
 # human review of Tracegraph T3 findings (no graph or policy mutation)
 uv run toolgraph review-candidates list <report.json>

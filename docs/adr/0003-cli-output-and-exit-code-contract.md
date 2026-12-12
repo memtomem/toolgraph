@@ -35,22 +35,29 @@ gating must be opt-in.
    (completion summaries, dry-run diffs, receipts, JSON/Markdown payloads) stay
    on stdout.
 5. **Canonical flag spellings and unified file-write receipts** (#273):
-   - Every file-writing command accepts `--output` / `-o` as its canonical
-     destination flag. Commands that previously exposed `--out` (`preflight`,
-     `control-preflight`) retain `--out` as a deprecated hidden alias
-     (combining `--output` and `--out` is a usage error, exit 2).
+   - Every command that writes a user-named output file (`preflight`,
+     `control-preflight`, `policy impact`, `policy compile`,
+     `policy review-plan`, `policy propose`) accepts `--output` / `-o` as its
+     canonical destination flag. Commands that previously exposed `--out`
+     (`preflight`, `control-preflight`) retain `--out` as a hidden
+     compatibility alias (deprecated in favor of `--output` / `-o`, silent on
+     stderr so existing callers asserting stderr purity/line counts do not
+     break; combining `--output` and `--out` is a usage error, exit 2).
+     Directory-scaffolding commands (`init`
+     with `--state-dir` and `example init` with a positional destination) are
+     explicitly excluded and keep their plain-text output.
    - Dual-format report commands (`audit-report`, `policy impact`,
      `policy check`) use `--format json|markdown` (keeping their established
      per-command defaults); single-primary-format commands with a JSON toggle
      (`doctor`, `ingest-manifest --dry-run`, `policy propose`) use `--json`.
    - `--profile` is declared through one shared option helper so its default
      and help text stay identical across every command that accepts it.
-   - Every command that writes an output file emits an indented JSON receipt on
+   - Every user-named output-file command emits an indented JSON receipt on
      stdout via one shared helper. Its `output` field always passes through
      `display_path` so credential-shaped destination paths never leak into the
      receipt. Established consumer digest keys are preserved (`bundle_digest`
      bare hex on `policy compile`; `artifact_digest` with `sha256:` prefix on
-     all other file-writing commands).
+     the other five commands).
 6. **Unknown-agent rule and explicit exceptions** (#274):
    - **Default rule**: direct agent query and compiler commands treat an
      unknown agent as a context-construction / operator error — write the
@@ -65,8 +72,8 @@ gating must be opt-in.
      - `policy impact`: emits a comparison report with unresolved rows (covering
        newly introduced or deliberately removed agents); `policy check` refuses
        unresolved artifacts with exit 1 (ADR-0015).
-     - `blast-radius`: queries a resource URI or policy id (not an agent) and
-       returns `found: false` with exit 0.
+   - *(For contrast, `blast-radius` is not an agent query — it takes a resource
+     URI or policy id and returns `found: false` with exit 0.)*
 
 ## Consequences
 

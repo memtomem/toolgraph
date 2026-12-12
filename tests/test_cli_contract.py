@@ -865,6 +865,7 @@ def test_crawl_sends_errors_and_warnings_to_stderr(backend_graph, tmp_path, monk
     assert "[warn]" not in result.stdout
     assert "[error]" in result.stderr
     assert "[warn]" in result.stderr
+    assert "sample::read_file" in result.stderr
     assert "fleet reconciliation skipped" in result.stderr
 
 
@@ -962,6 +963,7 @@ def test_canonical_output_flag_and_hidden_out_alias(violating, tmp_path, cmd, ex
         assert (
             receipt["artifact_digest"] == "sha256:" + hashlib.sha256(dest.read_bytes()).hexdigest()
         )
+        assert res.stderr == ""
 
     # Combining --output and --out is a usage error (exit 2).
     conflict = runner.invoke(
@@ -1004,8 +1006,8 @@ def _accepted_review_report(path: Path) -> Path:
 def test_file_writing_receipts_are_indented_json_and_hide_secret_paths(
     violating, tmp_path, monkeypatch
 ):
-    """#273 / ADR-0003 Decision 5: all 6 file-writing commands share indented JSON receipts
-    and pass `output` through `display_path` so credential-shaped paths never leak."""
+    """#273 / ADR-0003 Decision 5: all six user-named output-file commands share indented
+    JSON receipts and pass `output` through `display_path` so credential-shaped paths never leak."""
     from tests._helpers import control_plan_raw
 
     secret_dir = tmp_path / "token=QXZQ"
