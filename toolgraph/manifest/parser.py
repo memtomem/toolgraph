@@ -23,7 +23,7 @@ def governance_digest(governance: Governance) -> str:
     exports and policy bundles record it).
     """
     data = governance.model_dump(mode="json")
-    for name in ("governed_tools", "governed_resources"):
+    for name in ("governed_tools", "governed_resources", "resource_containment"):
         if not data.get(name):
             data.pop(name, None)
     payload = json.dumps(

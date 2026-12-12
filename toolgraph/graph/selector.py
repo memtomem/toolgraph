@@ -24,6 +24,7 @@ from __future__ import annotations
 from toolgraph.errors import ContractError
 from toolgraph.graph.driver import read_session
 from toolgraph.graph.queries import _deny_evidence_batch, agent_exists, resolve_tool_refs
+from toolgraph.graph.schema import MAX_CONTAINMENT_DEPTH
 from toolgraph.models import TOOL_HINT_FIELDS
 from toolgraph.redaction import VALUE_WITHHELD, redact_text
 
@@ -131,7 +132,7 @@ def _tool_facts(s, keys: list[str], agent: str) -> dict[str, dict]:
     coverage, and the crawled annotation self-claims (which enrich features but
     never gate by themselves — they are crawled/medium claims, ADR-0006)."""
     rows = s.run(
-        """
+        f"""
         MATCH (t:Tool) WHERE t.key IN $keys
         RETURN t.key AS key,
                t.name AS name, t.server AS server,
@@ -139,16 +140,26 @@ def _tool_facts(s, keys: list[str], agent: str) -> dict[str, dict]:
                t.destructive_hint AS destructive_hint,
                t.idempotent_hint AS idempotent_hint,
                t.open_world_hint AS open_world_hint,
-               EXISTS { MATCH (:Agent {id:$agent})-[:CAN_CALL]->(t) } AS permitted,
-               NOT EXISTS { MATCH (:MCPServer)-[:EXPOSES]->(t) } AS is_drifted,
-               NOT EXISTS { MATCH (t)-[:READS|WRITES]->(:Resource) } AS is_unmapped,
-               EXISTS {
+               EXISTS {{ MATCH (:Agent {{id:$agent}})-[:CAN_CALL]->(t) }} AS permitted,
+               NOT EXISTS {{ MATCH (:MCPServer)-[:EXPOSES]->(t) }} AS is_drifted,
+               NOT EXISTS {{ MATCH (t)-[:READS|WRITES]->(:Resource) }} AS is_unmapped,
+               EXISTS {{
                    MATCH (t)-[r:READS|WRITES|GOVERNED_BY]->()
                    WHERE r.evidence IS NULL OR trim(r.evidence) = ''
-               } OR EXISTS {
+               }} OR EXISTS {{
                    MATCH (t)-[:READS|WRITES]->(:Resource)-[g:GOVERNED_BY]->()
                    WHERE g.evidence IS NULL OR trim(g.evidence) = ''
-               } AS has_unbacked_edges
+               }} OR EXISTS {{
+                   MATCH (t)-[:READS|WRITES]->(:Resource)
+                         <-[:CONTAINS*0..{MAX_CONTAINMENT_DEPTH - 1}]-(:Resource)
+                         <-[c:CONTAINS]-(:Resource)
+                   WHERE c.evidence IS NULL OR trim(c.evidence) = ''
+               }} OR EXISTS {{
+                   MATCH (t)-[:READS|WRITES]->(:Resource)
+                         <-[:CONTAINS*1..{MAX_CONTAINMENT_DEPTH}]-(:Resource)
+                         -[g:GOVERNED_BY]->(:Policy)
+                   WHERE g.evidence IS NULL OR trim(g.evidence) = ''
+               }} AS has_unbacked_edges
         """,
         keys=keys,
         agent=agent,

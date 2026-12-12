@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING
 from toolgraph.artifact_safety import display_resource
 from toolgraph.errors import ContractError
 from toolgraph.graph.driver import read_session
+from toolgraph.graph.schema import MAX_CONTAINMENT_DEPTH
 from toolgraph.uris import canonical_for_lookup, is_resource_ref, normalize_resource_uri
 
 if TYPE_CHECKING:
@@ -284,6 +285,22 @@ def _resource_path(tool: str, mode: str, resource: str, policy: str) -> str:
     return f"({tool}) -{mode}-> ({resource}) -GOVERNED_BY-> ({policy}:DENY)"
 
 
+def _extract_chain_uris(chain_nodes) -> list[str]:
+    """Extract ordered resource URIs from Neo4j Node objects, Ladybug dicts, or strings."""
+    return [node if isinstance(node, str) else node["uri"] for node in chain_nodes]
+
+
+def _inherited_resource_path(tool: str, mode: str, chain: list[str], policy: str) -> str:
+    """Format an inherited DENY chain from touched resource up to governed ancestor (ADR-0018).
+
+    ``chain`` arrives in ancestor -> ... -> touched-resource order (matching
+    ``(anc)-[:CONTAINS*1..N]->(r)``). Reversing prints one ``<-CONTAINS-``
+    segment per hop away from the tool.
+    """
+    hops = " <-CONTAINS- ".join(f"({display_resource(uri)})" for uri in reversed(chain))
+    return f"({tool}) -{mode}-> {hops} -GOVERNED_BY-> ({display_resource(policy)}:DENY)"
+
+
 def _tool_path(tool: str, policy: str) -> str:
     return f"({tool}) -GOVERNED_BY-> ({display_resource(policy)}:DENY)"
 
@@ -319,6 +336,21 @@ _DENY_ROUTES = (
         "type(acc) AS mode, r.uri AS resource, p.id AS policy, "
         "acc.source AS source, acc.confidence AS confidence, acc.evidence AS evidence, "
         "gov.source AS gov_source, gov.confidence AS gov_confidence, gov.evidence AS gov_evidence",
+        "agent, tool, resource, tool_key, policy, mode",
+        "key, resource, policy, mode",
+    ),
+    (
+        "inherited_resource",
+        f"-[acc:READS|WRITES]->(r:Resource), "
+        f"path = (anc:Resource)-[:CONTAINS*1..{MAX_CONTAINMENT_DEPTH}]->(r), "
+        f"(anc)-[gov:GOVERNED_BY]->(p:Policy {{effect:'DENY'}})",
+        "(exc.resource IS NULL OR exc.resource = r.uri)",
+        "type(acc) AS mode, r.uri AS resource, anc.uri AS governed_resource, "
+        "nodes(path) AS chain_nodes, p.id AS policy, "
+        "acc.source AS source, acc.confidence AS confidence, acc.evidence AS evidence, "
+        "gov.source AS gov_source, gov.confidence AS gov_confidence, gov.evidence AS gov_evidence",
+        "agent, tool, resource, governed_resource, tool_key, policy, mode",
+        "key, resource, governed_resource, policy, mode",
     ),
     (
         "tool",
@@ -326,6 +358,8 @@ _DENY_ROUTES = (
         "exc.resource IS NULL",
         "null AS mode, null AS resource, p.id AS policy, "
         "g.source AS source, g.confidence AS confidence, g.evidence AS evidence",
+        "agent, tool, resource, tool_key, policy, mode",
+        "key, resource, policy, mode",
     ),
 )
 
@@ -350,19 +384,18 @@ def _deny_paths(
         scope = "a.id IN $agents"
         exc_agent = "exc.agent = a.id"
         columns = "a.id AS agent, t.key AS tool_key, t.name AS tool, t.server AS server, "
-        order = "agent, tool, resource, tool_key, policy, mode"
         params = {"agents": agents}
     else:
         head = "(t:Tool)"
         scope = "t.key IN $keys"
         exc_agent = "($agent IS NULL OR exc.agent = $agent)"
         columns = "t.key AS key, "
-        order = "key, resource, policy, mode"
         params = {"keys": keys, "agent": agent}
     # The trailing sort keys only break ties the leading ones left to the
     # backend. That makes the order total because ingest MERGEs each edge,
     # so one deny path never yields two rows.
-    for via, route, exc_resource, route_columns in _DENY_ROUTES:
+    for via, route, exc_resource, route_columns, agents_order, keys_order in _DENY_ROUTES:
+        order = agents_order if agents is not None else keys_order
         for r in s.run(
             f"""
             MATCH {head}{route}
@@ -383,10 +416,13 @@ def _deny_fields(via: str, r, tool: str, *, classify: bool) -> dict:
     """Path, provenance and (when ``classify``) exception verdict of one path."""
     if via == "resource":
         path = _resource_path(tool, r["mode"], r["resource"], r["policy"])
+    elif via == "inherited_resource":
+        chain = _extract_chain_uris(r["chain_nodes"])
+        path = _inherited_resource_path(tool, r["mode"], chain, r["policy"])
     else:
         path = _tool_path(tool, r["policy"])
     d: dict = {"path": path, "provenance": row_provenance(r)}
-    if via == "resource" and (policy_prov := _gov_prov(r)) is not None:
+    if via in ("resource", "inherited_resource") and (policy_prov := _gov_prov(r)) is not None:
         d["policy_provenance"] = policy_prov
     if classify:
         exception = _picked_exception(r)
@@ -399,7 +435,7 @@ def _deny_fields(via: str, r, tool: str, *, classify: bool) -> dict:
 def _deny_evidence_batch(
     s: Session, keys: list[str], agent: str | None = None
 ) -> dict[str, list[dict]]:
-    """All ways each tool in ``keys`` reaches a DENY policy, in two queries.
+    """All ways each tool in ``keys`` reaches a DENY policy, in three queries.
 
     Batched so the selector surface (ADR-0005) can evaluate N candidates
     without N round trips — per-candidate calls scale linearly, which is
@@ -407,20 +443,25 @@ def _deny_evidence_batch(
 
     Each row carries:
     - ``provenance``: the load-bearing edge's provenance — the data-access edge
-      for via='resource', the GOVERNED_BY edge for via='tool'.
+      for via='resource' (direct or inherited), the GOVERNED_BY edge for via='tool'.
     - ``policy_provenance`` (optional, via='resource' only): the GOVERNED_BY
       binding's provenance, attached only when an author cited evidence for
       the resource↔policy binding (otherwise omitted to keep output clean).
+    - ``governed_resource`` (inherited DENY only, ADR-0018): the ancestor
+      resource carrying the GOVERNED_BY edge.
     - ``classification`` (when ``agent`` given): ``violation`` or
       ``authorized_but_governed`` based on a matching ExpectedException.
     """
     evidence: dict[str, list[dict]] = {k: [] for k in keys}
     for via, r in _deny_paths(s, keys=keys, agent=agent):
         key = r["key"]
-        d: dict = {"via": via}
-        if via == "resource":
+        public_via = "resource" if via == "inherited_resource" else via
+        d: dict = {"via": public_via}
+        if via in ("resource", "inherited_resource"):
             d["mode"] = r["mode"]
             d["resource"] = r["resource"]
+        if via == "inherited_resource":
+            d["governed_resource"] = r["governed_resource"]
         d["policy"] = r["policy"]
         d.update(_deny_fields(via, r, _name(key), classify=agent is not None))
         evidence[key].append(d)
@@ -588,25 +629,27 @@ def unsafe_callable_tools(agent: str) -> list[dict]:
 
 
 def _unsafe_callable_rows(s: Session, agents: list[str]) -> list[dict]:
-    """Unsafe-callable rows for every agent in ``agents``, in two queries.
+    """Unsafe-callable rows for every agent in ``agents``, in three queries.
 
     Batched so ``audit_report`` costs a fixed number of queries instead of
-    two per agent. Rows carry an ``agent`` key. Every resource-route row comes
-    before every tool-route row; within each route rows are ordered by
-    (agent, tool, resource), with ties broken by key, policy and mode.
+    three per agent. Rows carry an ``agent`` key. Direct resource-route rows
+    come before inherited resource-route rows, followed by tool-route rows.
     """
     rows: list[dict] = []
     for via, r in _deny_paths(s, agents=agents):
+        public_via = "resource" if via == "inherited_resource" else via
         d = {
             "agent": r["agent"],
             "tool_key": r["tool_key"],
             "tool": r["tool"],
             "server": r["server"],
-            "via": via,
+            "via": public_via,
             "mode": r["mode"],
             "resource": r["resource"],
             "policy": r["policy"],
         }
+        if via == "inherited_resource":
+            d["governed_resource"] = r["governed_resource"]
         d.update(_deny_fields(via, r, r["tool"], classify=True))
         rows.append(d)
     return rows
@@ -707,14 +750,18 @@ def orphan_policies() -> list[dict]:
     caller. Useful before pruning policies that look authoritative but in
     practice gate nothing.
     """
-    cypher = """
+    cypher = f"""
     MATCH (p:Policy)
-    WHERE NOT EXISTS {
+    WHERE NOT EXISTS {{
         MATCH (:Agent)-[:CAN_CALL]->(:Tool)-[:READS|WRITES]->(:Resource)-[:GOVERNED_BY]->(p)
-    }
-      AND NOT EXISTS {
+    }}
+      AND NOT EXISTS {{
+        MATCH (:Agent)-[:CAN_CALL]->(:Tool)-[:READS|WRITES]->(:Resource)
+              <-[:CONTAINS*1..{MAX_CONTAINMENT_DEPTH}]-(:Resource)-[:GOVERNED_BY]->(p)
+    }}
+      AND NOT EXISTS {{
         MATCH (:Agent)-[:CAN_CALL]->(:Tool)-[:GOVERNED_BY]->(p)
-    }
+    }}
     OPTIONAL MATCH (r:Resource)-[:GOVERNED_BY]->(p)
     OPTIONAL MATCH (t:Tool)-[:GOVERNED_BY]->(p)
     RETURN p.id AS policy, p.effect AS effect, p.scope AS scope,
@@ -758,7 +805,9 @@ def unbacked_edges(include_grants: bool = False) -> list[dict]:
     what the world does or which policy applies, and SHOULD carry evidence.
     """
     edge_types = (
-        "CAN_CALL|READS|WRITES|GOVERNED_BY" if include_grants else "READS|WRITES|GOVERNED_BY"
+        "CAN_CALL|READS|WRITES|GOVERNED_BY|CONTAINS"
+        if include_grants
+        else "READS|WRITES|GOVERNED_BY|CONTAINS"
     )
     cypher = f"""
     MATCH (src)-[r:{edge_types}]->(dst)
@@ -830,18 +879,22 @@ def destructive_unsafeguarded() -> list[dict]:
     Annotations never auto-create edges (ADR-0006) — each row cites the
     annotation's provenance and leaves the authoring decision to the operator.
     """
-    cypher = """
+    cypher = f"""
     MATCH (t:Tool)
     WHERE t.destructive_hint = true
-      AND NOT EXISTS { MATCH (t)-[:GOVERNED_BY]->(:Policy) }
-      AND NOT EXISTS { MATCH (t)-[:READS|WRITES]->(:Resource)-[:GOVERNED_BY]->(:Policy) }
+      AND NOT EXISTS {{ MATCH (t)-[:GOVERNED_BY]->(:Policy) }}
+      AND NOT EXISTS {{ MATCH (t)-[:READS|WRITES]->(:Resource)-[:GOVERNED_BY]->(:Policy) }}
+      AND NOT EXISTS {{
+          MATCH (t)-[:READS|WRITES]->(:Resource)
+                <-[:CONTAINS*1..{MAX_CONTAINMENT_DEPTH}]-(:Resource)-[:GOVERNED_BY]->(:Policy)
+      }}
     OPTIONAL MATCH (:MCPServer)-[e:EXPOSES]->(t)
     OPTIONAL MATCH (a:Agent)-[:CAN_CALL]->(t)
     OPTIONAL MATCH (t)-[acc:READS|WRITES]->(res:Resource)
     RETURN t.key AS tool_key, t.name AS tool, t.server AS server,
            e.evidence AS exposes_evidence,
            collect(DISTINCT a.id) AS granted_to,
-           collect(DISTINCT {mode:type(acc), resource:res.uri}) AS data_access
+           collect(DISTINCT {{mode:type(acc), resource:res.uri}}) AS data_access
     ORDER BY tool_key
     """
     rows: list[dict] = []
@@ -950,20 +1003,25 @@ def blast_radius(node: str, kind: str | None = None) -> dict:
 def _blast_radius_resource(s: Session, uri: str) -> dict:
     impacted = []
     for r in s.run(
-        """
-        MATCH (r:Resource {uri:$uri})
-        OPTIONAL MATCH (t:Tool)-[acc:READS|WRITES]->(r)
+        f"""
+        MATCH (r:Resource {{uri:$uri}})
+        OPTIONAL MATCH (r)-[:CONTAINS*0..{MAX_CONTAINMENT_DEPTH}]->(target:Resource)
+        OPTIONAL MATCH (t:Tool)-[acc:READS|WRITES]->(target)
         OPTIONAL MATCH (a:Agent)-[:CAN_CALL]->(t)
         RETURN DISTINCT a.id AS agent, t.key AS tool_key, t.name AS tool, type(acc) AS mode,
+               target.uri AS touched_resource,
                acc.source AS source, acc.confidence AS confidence, acc.evidence AS evidence
-        ORDER BY agent, tool
+        ORDER BY agent, tool, touched_resource, tool_key, mode
         """,
         uri=uri,
     ):
         if r["tool"] is None:
-            continue  # resource exists but nothing reads/writes it
+            continue  # resource (and its descendants) have no tool touching them
         d = dict(r)
-        d["path"] = _radius_path(d["agent"], d["tool"], d["mode"], uri)
+        touched = d.pop("touched_resource")
+        if touched != uri:
+            d["resource"] = touched
+        d["path"] = _radius_path(d["agent"], d["tool"], d["mode"], touched)
         d["provenance"] = row_provenance(r)
         for k in ("source", "confidence", "evidence"):
             d.pop(k, None)
@@ -976,24 +1034,28 @@ def _blast_radius_policy(s: Session, node: str) -> dict:
     if not found:
         return {"kind": "policy", "node": node, "found": False, "impacted": []}
     impacted = []
-    # resources this policy governs, and who reaches them. Bind the tool to
-    # the resource first, then OPTIONALLY the agent, so a tool that
-    # reads/writes the resource with no CAN_CALL grant is still reported.
+    # resources this policy governs (and their containment descendants), and
+    # who reaches them. Bind the tool to the resource first, then OPTIONALLY
+    # the agent, so a tool that reads/writes the resource with no CAN_CALL
+    # grant is still reported.
     for r in s.run(
-        """
-        MATCH (res:Resource)-[:GOVERNED_BY]->(:Policy {id:$node})
+        f"""
+        MATCH (gov_res:Resource)-[:GOVERNED_BY]->(:Policy {{id:$node}})
+        OPTIONAL MATCH (gov_res)-[:CONTAINS*0..{MAX_CONTAINMENT_DEPTH}]->(res:Resource)
         OPTIONAL MATCH (t:Tool)-[acc:READS|WRITES]->(res)
         OPTIONAL MATCH (a:Agent)-[:CAN_CALL]->(t)
-        RETURN 'resource' AS via, res.uri AS resource, a.id AS agent,
-               t.key AS tool_key, t.name AS tool, type(acc) AS mode,
+        RETURN DISTINCT 'resource' AS via, res.uri AS resource, gov_res.uri AS governed_resource,
+               a.id AS agent, t.key AS tool_key, t.name AS tool, type(acc) AS mode,
                acc.source AS source, acc.confidence AS confidence, acc.evidence AS evidence
-        ORDER BY resource, agent, tool
+        ORDER BY resource, governed_resource, agent, tool, tool_key, mode
         """,
         node=node,
     ):
         if r["tool"] is None:
             continue  # policy governs a resource, but no tool currently touches it
         d = dict(r)
+        if d["governed_resource"] == d["resource"]:
+            d.pop("governed_resource", None)
         d["path"] = _radius_path(d["agent"], d["tool"], d["mode"], d["resource"])
         d["provenance"] = row_provenance(r)
         for k in ("source", "confidence", "evidence"):

@@ -109,6 +109,24 @@ All notable changes to Toolgraph are documented here.
 
 ### Added
 
+- Authored resource containment with inherited `DENY` (#299, ADR-0018):
+  - Manifests can now declare `resource_containment: [{parent, child, provenance}]`,
+    ingested as `Resource-[:CONTAINS]->Resource` trees up to
+    `MAX_CONTAINMENT_DEPTH = 16`. Ingest rejects cycles, multiple parents,
+    chains deeper than 16, and non-normalized / unsafe endpoint URIs.
+  - Tools that read or write a descendant of a `DENY`-governed resource inherit
+    the `DENY` across `check-access`, `unsafe-tools`, `rank-features`,
+    `eligible-tools`, `selection-explain`, `policy impact`, and
+    `policy compile`. Inherited rows keep the touched resource as `resource`,
+    name the governed ancestor in `governed_resource`, and render `<-CONTAINS-`
+    hops in `path`. `orphan-policies`, `destructive-unsafeguarded`,
+    `blast-radius`, `unbacked-edges`, selector evidence coverage, and
+    `ingest-manifest --dry-run` all account for containment.
+  - Uses additive DDL (`BACKEND_SCHEMA_VERSION` stays `1`): existing Neo4j v1
+    databases work immediately, and existing Ladybug v1 databases add the
+    `CONTAINS` relationship table in place via `toolgraph init-schema` (or any
+    writer) without losing data. Manifests without `resource_containment` keep
+    their exact `governance_digest`.
 - `governed_tools` and `governed_resources` manifest fields (#280): the same
   bindings as `governed_by`, with the target kind stated instead of read from the key.
   A `governed_tools` key is checked as an identity even when it looks like a
