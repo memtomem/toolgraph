@@ -1,6 +1,6 @@
 # 0018 — Authored resource containment with inherited DENY
 
-Status: Proposed · Date: 2026-11-18
+Status: Accepted · Date: 2026-12-12 (Proposed: 2026-11-18)
 
 Tracking: [issue #299](https://github.com/memtomem/toolgraph/issues/299).
 
@@ -51,25 +51,35 @@ and NFC/NFD forms, DENY descendants of a recursive operation, and parameters
 left out of the binding. The plan moved to resource IDs and explicit
 containment. The prototype was not built at that date.
 
-## Proposed decision
+## Decision
 
-1. **Containment is authored.** A new manifest section declares
-   `{parent, child, provenance}` pairs, ingested as
+1. **Containment is authored.** A new manifest section `resource_containment`
+   declares `{parent, child, provenance}` pairs, ingested as
    `Resource-[:CONTAINS]->Resource`.
    - Crawl never creates it (as ADR-0006 rules for annotations), and crawl
      retirement keeps it like every other authored edge (ADR-0007).
    - The hierarchy is a tree: ingest rejects a second parent, a cycle, and a
-     chain deeper than a constant `N`. Every query uses the same `N`, so a
-     manifest that passes ingest has no DENY ancestor out of a query's reach.
+     chain deeper than `MAX_CONTAINMENT_DEPTH = 16` (`toolgraph/graph/schema.py`).
+     Every query uses the same constant, so a manifest that passes ingest has
+     no DENY ancestor out of a query's reach. (Measured on Ladybug 0.18.3 over
+     1,020 resource nodes: `N=8` median 47.05ms vs `N=16` median 49.25ms, with
+     direct `nodes(path)` return avoiding Ladybug list-comprehension binder
+     differences.)
    - CONTAINS is replaced on every ingest like the other authored edges
-     (`toolgraph/manifest/ingest.py:485`). Per ADR-0001, the same PR makes a
+     (`toolgraph/manifest/ingest.py`). Per ADR-0001, the same PR makes a
      CONTAINS edge count as authored for the resource prune.
    - Containment endpoints join the resource set the #280 collision check
-     reads (`manifest_resources`, `toolgraph/manifest/ingest.py:253`, today
-     only `data_access` and exceptions). A `governed_by` key that names both a
-     tool and a contained resource is then rejected, not routed as a tool.
-   - Both backends store it; on Ladybug it is a new relationship table, so
-     `BACKEND_SCHEMA_VERSION` (`toolgraph/graph/schema.py:28`) is bumped.
+     reads (`manifest_resources`, `toolgraph/manifest/ingest.py`). A
+     `governed_by` key that names both a tool and a contained resource is then
+     rejected, not routed as a tool.
+   - **Additive DDL (non-destructive upgrade):** both backends store
+     `CONTAINS`, and `BACKEND_SCHEMA_VERSION` stays `1`. On Neo4j, existing v1
+     databases work immediately without DDL changes. On Ladybug,
+     `CREATE REL TABLE IF NOT EXISTS CONTAINS(...)` is added to
+     `LADYBUG_SCHEMA` and `expected_rel_tables`: an un-migrated v1 Ladybug
+     database reports `SCHEMA_NOT_INITIALIZED` on read-only commands until
+     `toolgraph init-schema` (or any writer) adds the `CONTAINS` table in place
+     without erasing data.
 2. **Both endpoints pass an identity rule at ingest,** and a failing URI is
    rejected, not rewritten:
    - it is a fixed point of `normalize_resource_uri`;
@@ -94,10 +104,11 @@ containment. The prototype was not built at that date.
    - An inherited row has the meaning of a direct one. It feeds the existing
      `DENY_VIOLATION` and `DENY_GOVERNED` reasons, so `strict`, `review` and
      `explore` treat it exactly as they treat a direct DENY today.
-   - The row keeps the touched `R` as `resource` and names `A` in a new field.
-     That field joins the sort keys, so two governed ancestors with the same
-     policy give a stable order on both backends, and joins `_RESOURCE_KEYS`
-     (`toolgraph/artifact_safety.py:162`) so it is redacted like `resource`.
+   - The row keeps the touched `R` as `resource` and names `A` in
+     `governed_resource`. That field joins the sort keys, so two governed
+     ancestors with the same policy give a stable order on both backends, and
+     joins `_RESOURCE_KEYS` (`toolgraph/artifact_safety.py`) so it is redacted
+     like `resource`.
    - The path string shows the chain with one `<-CONTAINS-` segment per hop.
      For `A` contains `B` contains `R`:
      `(tool) -WRITES-> (R) <-CONTAINS- (B) <-CONTAINS- (A) -GOVERNED_BY-> (P:DENY)`.
@@ -173,10 +184,15 @@ requirements for it; they are recorded so they are not lost:
 - Where bindings live on both backends, and how crawl, drift and dry-run
   treat them.
 
-## Open questions
+## Resolved decisions (from open questions)
 
-- The value of `N`.
-- The manifest field name for containment and for the new row field.
+- `MAX_CONTAINMENT_DEPTH = 16` (backed by dual-backend spike: Ladybug 0.18.3
+  1,020-node forest `N=8` 47.05ms vs `N=16` 49.25ms).
+- Manifest section name: `resource_containment`.
+- Inherited DENY row ancestor field name: `governed_resource`.
+- Upgrade policy: additive DDL keeping `BACKEND_SCHEMA_VERSION = 1` (existing
+  Neo4j v1 DBs work immediately; existing Ladybug v1 DBs upgrade in place via
+  `toolgraph init-schema`).
 
 ## Acceptance criteria for implementation
 

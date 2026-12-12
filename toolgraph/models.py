@@ -241,6 +241,14 @@ class DataAccess(StrictInputModel):
         return refuse_credential_identity("tool", value)
 
 
+class ResourceContainment(StrictInputModel):
+    """Resource -[:CONTAINS]-> Resource (authored hierarchy, ADR-0018)."""
+
+    parent: str
+    child: str
+    provenance: Provenance | None = None
+
+
 class ExpectedException(StrictInputModel):
     """Operator-declared exception: this (agent, tool, resource?, policy) reach
     is intentional — surface it as ``authorized_but_governed`` rather than
@@ -285,6 +293,7 @@ class Governance(StrictInputModel):
     # rejected at ingest; these two fields say the kind explicitly instead.
     governed_tools: dict[str, list[str | GovernedByBinding]] = Field(default_factory=dict)
     governed_resources: dict[str, list[str | GovernedByBinding]] = Field(default_factory=dict)
+    resource_containment: list[ResourceContainment] = Field(default_factory=list)
     expected_exceptions: list[ExpectedException] = Field(default_factory=list)
 
     @field_validator("agents")

@@ -160,7 +160,16 @@ def _redact_text(text: str) -> str:
 # id, which display_resource keeps unless it is URI-shaped. A delta row's `ref`
 # is a tool ref or a resource URI, told apart by its kind.
 _RESOURCE_KEYS = frozenset(
-    {"resource", "resource_uri", "read_resource", "write_resource", "policy"}
+    {
+        "resource",
+        "resource_uri",
+        "read_resource",
+        "write_resource",
+        "governed_resource",
+        "parent",
+        "child",
+        "policy",
+    }
 )
 _RESOURCE_LIST_KEYS = frozenset(
     {"resources_created", "resources_pruned", "resources_retained_crawled"}

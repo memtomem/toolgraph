@@ -194,6 +194,35 @@ def test_rejected_golden_bundle_pins_reason_paths_and_exact_bytes():
     Draft202012Validator(schema, format_checker=None).validate(bundle)
 
 
+def test_rejected_containment_golden_bundle_pins_chain_paths_and_exact_bytes():
+    """ADR-0018 Consequences: dedicated rejected-bundle golden fixture covers the chain form
+    while existing fixtures keep their pinned bytes."""
+    bundle_path = ROOT / "contracts" / "fixtures" / "policy-bundle-v1-rejected-containment.json"
+    payload = bundle_path.read_bytes()
+    bundle = json.loads(payload)
+    assert canonical_json_bytes(bundle) == payload
+    expected = (
+        (ROOT / "contracts" / "fixtures" / "policy-bundle-v1-rejected-containment.sha256")
+        .read_text(encoding="utf-8")
+        .strip()
+    )
+    assert sha256_bytes(payload) == expected
+    assert bundle["schema_version"] == 1
+    decision = bundle["tools"][0]
+    assert decision["decision"] == "rejected"
+    assert decision["reason"] == "DENY_VIOLATION"
+    assert decision["paths"] == [
+        "(publish) -WRITES-> (file:///demo/drafts/q4/report.md) "
+        "<-CONTAINS- (file:///demo/drafts/q4) "
+        "<-CONTAINS- (file:///demo/drafts) "
+        "-GOVERNED_BY-> (draft-publish-deny:DENY)"
+    ]
+    schema = json.loads(
+        (ROOT / "contracts" / "policy-bundle.schema.json").read_text(encoding="utf-8")
+    )
+    Draft202012Validator(schema, format_checker=None).validate(bundle)
+
+
 def test_schema_rejects_exact_duplicate_tool_rows():
     schema = json.loads(
         (ROOT / "contracts" / "policy-bundle.schema.json").read_text(encoding="utf-8")

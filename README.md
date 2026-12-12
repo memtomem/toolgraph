@@ -224,7 +224,7 @@ uv run toolgraph blast-radius "file:///private/secrets.env"
 # negative-truth / drift queries — what the graph DOESN'T say but should
 uv run toolgraph unmapped-tools                     # granted tools w/ no READS/WRITES yet
 uv run toolgraph orphan-policies                    # policies no agent currently reaches
-uv run toolgraph unbacked-edges                     # READS/WRITES/GOVERNED_BY w/ no evidence
+uv run toolgraph unbacked-edges                     # READS/WRITES/GOVERNED_BY/CONTAINS w/ no evidence
 uv run toolgraph unbacked-edges --include-grants    # also audit CAN_CALL grants
 uv run toolgraph drift                              # tools w/ governance but no live EXPOSES
 uv run toolgraph destructive-unsafeguarded          # destructive-hinted tools w/ no policy path
@@ -569,8 +569,9 @@ ref (`server::tool` or a bare tool name). The same string can name both, and
 then the policy would govern only the one the shape picks. So ingest rejects
 the manifest when a resource-shaped key also names a tool (a tool called
 `repo:delete`, or a server whose name holds a colon, `gh:prod::delete`), and
-when a tool-shaped key is also a resource in `data_access` or
-`expected_exceptions` (a resource without a scheme, `customers_db`). Say the
+when a tool-shaped key is also a resource in `data_access`,
+`expected_exceptions`, or `resource_containment` (a resource without a scheme,
+`customers_db`). Say the
 kind explicitly with `governed_tools` or `governed_resources`, which take the
 same bindings:
 
@@ -579,10 +580,20 @@ governed_tools:
   "gh:prod::delete": [no-delete]      # always a tool ref
 governed_resources:
   customers_db: [pii-deny]            # always a resource, scheme or not
+resource_containment:                 # authored tree hierarchy (ADR-0018, max depth 16)
+  - parent: "file:///srv/app"
+    child: "file:///srv/app/.env"
+    provenance:
+      source: operator_asserted
+      evidence: "ops/runbook.md"
 ```
 
 A binding (target and policy) belongs in one of the three fields; the same
-binding in two of them rejects the manifest.
+binding in two of them rejects the manifest. `resource_containment` declares an
+authored tree (`Resource -[:CONTAINS]-> Resource`): any tool reading or writing
+a descendant inherits `DENY` policies bound to its ancestors, naming the
+governed ancestor in `governed_resource` and rendering `<-CONTAINS-` hops in
+`path` ([ADR-0018](https://github.com/memtomem/toolgraph/blob/main/docs/adr/0018-resource-containment-inherited-deny.md)).
 
 ### Tool annotations are self-claims, not facts
 
@@ -928,7 +939,7 @@ results, a deterministic selector, and portable artifacts (policy bundle,
 preflight, control preflight, review plan) that other systems act on.
 
 Idempotency is fully declarative: `ingest-manifest` re-applies authored
-edges (CAN_CALL/READS/WRITES/GOVERNED_BY) AND prunes Agent + Policy nodes
+edges (CAN_CALL/READS/WRITES/GOVERNED_BY/CONTAINS) AND prunes Agent + Policy nodes
 the manifest no longer mentions, so renaming a policy in YAML does not
 leave the old Policy node behind. Stale `prov_*` properties on Policy
 nodes from earlier shapes are also cleaned at re-ingest.
