@@ -75,8 +75,12 @@ executing inside the privileged job. Pass values through `env:`.
    are not a caller contract: it changes how credential-shaped data shows in
    error messages and in the undocumented `check_config_health()` value behind
    `doctor`, which a caller reading that value can notice, and refuses nothing
-   0.4.0 accepted. Callers pinned to an earlier version keep working; they are
-   not silently upgraded.
+   0.4.0 accepted. `0.5.0` follows `0.4.1` because a Ladybug database 0.4.1
+   created needs a one-time schema upgrade (`toolgraph init-schema` or any
+   writer) before it can be read (ADR-0018), diagnostics moved from stdout to
+   stderr and two file-write receipts changed shape (ADR-0003), and manifests
+   and `NEO4J_URI` values 0.4.1 accepted are refused (#280, #287). Callers pinned to an earlier version keep working;
+   they are not silently upgraded.
 2. Run the full local release gate:
 
    ```bash

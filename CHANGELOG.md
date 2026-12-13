@@ -2,18 +2,99 @@
 
 All notable changes to Toolgraph are documented here.
 
-## Unreleased
+## 0.5.0 - 2026-12-13
+
+Seventh alpha. Read **Upgrading from 0.4.1** below before installing: an
+existing Ladybug database needs a one-time schema upgrade before it can be
+read, scripts that read Toolgraph's stdout see diagnostics move to stderr and
+new file-write receipts, and some manifests and `NEO4J_URI` values 0.4.1
+accepted are refused. New: resource containment with inherited `DENY`
+(ADR-0018), explicit `governed_tools` / `governed_resources`, and `cwd:` for
+stdio servers.
 
 ### Upgrading from 0.4.1
 
 - **Ladybug databases (`CONTAINS` additive DDL, ADR-0018):** existing v1
   Ladybug databases created by 0.4.1 lack the new `CONTAINS` relationship
-  table. After upgrading, every read-only CLI command and every MCP tool
-  rejects an un-upgraded Ladybug database with `SCHEMA_NOT_INITIALIZED`
-  (telling you to run `toolgraph init-schema`). Run `toolgraph init-schema`
-  (or any writer such as `crawl` or `ingest-manifest`) once per database to
-  add the `CONTAINS` table in place without erasing existing data. Existing
-  Neo4j v1 databases require no upgrade step.
+  table. After upgrading, graph queries refuse an un-upgraded Ladybug
+  database (MCP: `backend_misconfigured`, cause `schema_not_initialized`;
+  CLI: an `ERROR:` line naming `toolgraph init-schema`); `doctor` reports
+  the missing table, and `check` tests only the connection. Run `toolgraph init-schema` once per database, or any
+  writer such as `crawl` or `ingest-manifest`, to add the table in place
+  without erasing data. Existing Neo4j v1 databases need no step.
+- **stdout carries only a command's output (#272).** `crawl` `[error]` /
+  `[warn]` lines, `ingest-manifest` `REJECTED` headlines and `[warn]` /
+  `[info]` notices, and `reset`'s refusal without `--yes` go to stderr. A
+  script that read them from stdout must read stderr.
+- **File-write receipts (#273).** The six commands that write a user-named
+  file print one indented JSON receipt whose `output` is the display form of
+  the path (a credential-shaped path is withheld). `policy impact --output`
+  printed one line, `{"output", "digest", "kind"}` with a bare hex digest; it
+  now prints `kind`, `output`, `artifact_digest` (`sha256:`-prefixed),
+  `graph_state`, `agent`, `profile` and `format`. `policy propose --output`
+  prints JSON instead of `Wrote proposal to ...`. Prefer `--output` / `-o`;
+  `--out` still works on `preflight` and `control-preflight`, and passing
+  both exits 2.
+- **New keys in existing JSON**, even for a manifest without containment:
+  `ingest-manifest --dry-run --json` gains `containment_added` and
+  `containment_removed` (its text gains a `Containment:` line), the ingest
+  counts gain `contains`. On the Ladybug backend, empty `granted_to`, `resources_governed` and
+  `tools_governed_directly` lists print `[]` instead of `null`, and those
+  lists are sorted on both backends.
+- **Policy bundles (STM and other consumers):** `schema_version` stays `1`,
+  but a tool rejected by an inherited `DENY` carries `paths` strings with
+  `<-CONTAINS-` hops, and inherited `DENY` rows from the query commands carry
+  `governed_resource`. A consumer that parses those path strings should
+  accept the new hops.
+- **Manifests 0.4.1 ingested can be rejected (#280).** A `governed_by` key
+  whose shape reads as a resource URI but also names a crawled tool, or that
+  reads as a tool but is also a resource in `data_access`,
+  `expected_exceptions` or `resource_containment`, rejects the manifest; move the key to
+  `governed_tools` or `governed_resources`.
+- **`blast-radius` lookups (#280):** a name that is both a resource and a
+  policy id is an error (CLI exit 2, MCP error reply) until `--kind` /
+  `kind` picks one, and a resource without a scheme is now found, where
+  0.4.1 looked it up as a policy id only.
+- **`NEO4J_URI` with a path other than `/` or a fragment is refused**
+  (#287), where 0.4.1 let the driver ignore that part; so is a scheme other
+  than `bolt` / `neo4j` and their `+s` / `+ssc` forms. Remove the part and
+  name the database in `NEO4J_DATABASE`. Python callers of `get_driver()`
+  get `BackendConfigurationError`; MCP calls answer `backend_misconfigured`
+  with cause `neo4j_uri_invalid`.
+- **`crawl` checks its backend first:** a missing or conflicting backend
+  configuration, an unknown `TOOLGRAPH_BACKEND`, Neo4j without the `neo4j`
+  extra and a `NEO4J_URI` with an unusable scheme, path, fragment or user
+  info are refused before any server is launched, where 0.4.1 found them
+  after the whole crawl. A URI only the driver refuses, an unreachable
+  server and rejected credentials still surface after the crawl.
+- **Usage errors:** `crawl --max-catalog-records 0` / `--max-catalog-bytes 0`
+  exit 2 instead of 1, a `--timeout` of 0, below 0 or `nan` is refused
+  (exit 2), and Toolgraph's usage errors that name a parameter quote it as
+  Click does (`Invalid value for '--config': ...`, `Invalid value for
+  '--profile': ...`).
+- **Diagnostic wording:** a text withheld for too many escaped literals says
+  `details withheld (too many escaped literals to check)` (#269); an MCP
+  unknown tool or profile whose value is withheld keeps its fixed text
+  (`Unknown tool: <value withheld>`, #266); `serve --http` withholds uvicorn
+  access lines that `redact_text` would change, keeping only the status
+  (#226).
+- **Graph contents:** a re-crawl drops a resource its server stopped
+  advertising when nothing else holds it; the `eligible` list of
+  `eligible-tools` and of preflight artifacts names a tool once (rejected
+  rows still follow the candidates); while `toolgraph reset` runs, or after
+  one was interrupted, MCP tools and `audit-report --format json` return
+  `graph_state_verified: false`, and artifact commands and `policy check`
+  stop with an `ERROR:` line until `reset --yes` finishes (#271).
+- **Existing quickstart directories** keep the `servers.yaml` they were
+  generated with: add `cwd: "."` to its server to crawl it from another
+  directory (#275).
+- **Python API:** `toolgraph.redaction.contains_credential` is removed
+  (#251). `is_credential_shaped` is the refusal rule, not a drop-in
+  equivalent: it reads a versioned name such as `srv::secret:abc` as clean.
+- **Dependencies:** `filelock>=4.2.4` is a new runtime dependency (#292); on
+  Windows a review annotation writer now waits for the lock as long as
+  another writer holds it, instead of failing after about ten seconds. The
+  floors rise to `pydantic>=2.12` and `pyyaml>=6.0.1` (#278).
 
 ### Changed
 
@@ -136,13 +217,14 @@ All notable changes to Toolgraph are documented here.
   - Uses additive DDL (`BACKEND_SCHEMA_VERSION` stays `1`): existing Neo4j v1
     databases work immediately, and existing Ladybug v1 databases add the
     `CONTAINS` relationship table in place via `toolgraph init-schema` (or any
-    writer) without losing data. Manifests without `resource_containment` keep
-    their exact `governance_digest`.
+    writer) without losing data. A manifest that leaves `resource_containment`,
+    `governed_tools` and `governed_resources` all empty keeps the
+    `governance_digest` 0.4.1 computed, so observation exports and bundles
+    recorded against it stay valid.
 - `governed_tools` and `governed_resources` manifest fields (#280): the same
   bindings as `governed_by`, with the target kind stated instead of read from the key.
   A `governed_tools` key is checked as an identity even when it looks like a
-  URI. While both are empty, the governance digest is the one 0.4.1 computed,
-  so observation exports and bundles recorded against a manifest stay valid.
+  URI.
 - `blast-radius --kind resource|policy` and the MCP `kind` argument.
 - `cwd:` on a stdio server in `servers.yaml` (#275): the directory the server
   process starts in. A relative value is read against the directory holding
@@ -171,9 +253,10 @@ All notable changes to Toolgraph are documented here.
   deleted the graph's metadata node, two reads of the missing node agreed too.
   Reset now keeps that node and marks the graph from its first transaction to
   its last: a read in between returns `graph_state_verified: false` with null
-  state fields (CLI and MCP), and every artifact command (`preflight`,
-  `policy compile`, `policy review-plan`, `policy propose`, `policy impact`,
-  `ingest-manifest --dry-run`) stops with `ERROR: a graph reset is in
+  state fields (MCP tools and `audit-report --format json`), and every
+  artifact command (`preflight`, `control-preflight`, `policy compile`,
+  `policy review-plan`, `policy propose`, `policy impact`,
+  `ingest-manifest --dry-run`) and `policy check` stop with `ERROR: a graph reset is in
   progress or did not finish; retry after it finishes, or run toolgraph reset
   --yes once no reset process is left`. `ingest-manifest --dry-run` used to
   end in a traceback when the graph state moved on every retry; it prints one
