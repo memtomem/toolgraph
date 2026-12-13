@@ -745,7 +745,7 @@ def unbacked_edges(
 ) -> None:
     """Authored edges with no evidence pointer — unsupported claims.
 
-    Default scope is READS/WRITES/GOVERNED_BY (factual / load-bearing claims).
+    Default scope is READS/WRITES/GOVERNED_BY/CONTAINS (factual / load-bearing claims).
     CAN_CALL grants are excluded by default — a grant is intent, not a
     factual claim, so requiring evidence on every grant pollutes the audit.
     """

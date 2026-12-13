@@ -27,6 +27,11 @@ from toolgraph.graph.driver import (
 # only as confusing query-time errors.
 BACKEND_SCHEMA_VERSION = 1
 
+# Maximum authored Resource-[:CONTAINS]->Resource tree depth (ADR-0018).
+# Shared by ingest validation and every query so a manifest accepted at ingest
+# can never place a governed ancestor beyond any query's traversal bound.
+MAX_CONTAINMENT_DEPTH = 16
+
 CONSTRAINTS: list[str] = [
     "CREATE CONSTRAINT mcpserver_name IF NOT EXISTS FOR (s:MCPServer) REQUIRE s.name IS UNIQUE",
     "CREATE CONSTRAINT tool_key IF NOT EXISTS FOR (t:Tool) REQUIRE t.key IS UNIQUE",
@@ -87,6 +92,8 @@ LADYBUG_SCHEMA: list[str] = [
     "CREATE REL TABLE IF NOT EXISTS GOVERNED_BY("
     "FROM Resource TO Policy, FROM Tool TO Policy, "
     "source STRING, confidence STRING, evidence STRING)",
+    "CREATE REL TABLE IF NOT EXISTS CONTAINS("
+    "FROM Resource TO Resource, source STRING, confidence STRING, evidence STRING)",
 ]
 
 
@@ -297,6 +304,7 @@ def inspect_backend_schema(s: Any = None) -> dict[str, Any]:
                 "READS",
                 "WRITES",
                 "GOVERNED_BY",
+                "CONTAINS",
             }
             expected_all = expected_node_tables | expected_rel_tables
             # No _translating_backend_errors here: it imports the Neo4j driver,

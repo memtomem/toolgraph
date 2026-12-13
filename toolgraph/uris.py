@@ -11,9 +11,12 @@ URI through ``normalize_resource_uri`` at both write and read boundaries.
 from __future__ import annotations
 
 import re
+import unicodedata
 import warnings
 
 from pydantic import AnyUrl, ValidationError
+
+from toolgraph.redaction import is_credential_shaped_identity
 
 
 class ResourceUriNormalizationWarning(UserWarning):
@@ -76,3 +79,34 @@ def is_resource_ref(ref: str) -> bool:
     if _TOOL_REF_PREFIX.match(ref):
         return False
     return bool(_SCHEME.match(ref))
+
+
+_CONTAINMENT_FORBIDDEN = frozenset({"'", '"', "?", "#", "@"})
+
+
+def containment_identity_error(uri: str) -> str | None:
+    """Validate one containment endpoint under ADR-0018 Decision 2.
+
+    Returns a short reason when ``uri`` is rejected, or ``None`` when valid.
+    Failing URIs are rejected rather than rewritten so containment never hides
+    normalization drift.
+    """
+    if not uri:
+        return "must not be empty"
+    for ch in uri:
+        if ch.isspace() or unicodedata.category(ch).startswith("C"):
+            return "must not contain whitespace or control characters"
+        if ch in _CONTAINMENT_FORBIDDEN:
+            return f"must not contain {ch!r}"
+    if is_credential_shaped_identity(uri):
+        return "must not contain credential-shaped data"
+    if _SCHEME.match(uri) and not _TOOL_REF_PREFIX.match(uri):
+        try:
+            parsed = str(AnyUrl(uri))
+        except (ValidationError, ValueError):
+            return "scheme-bearing containment resource must parse as a valid URI"
+        if parsed != uri:
+            return "must already be normalized (fixed point of normalize_resource_uri)"
+    elif canonical_for_lookup(uri) != uri:
+        return "must already be normalized (fixed point of normalize_resource_uri)"
+    return None

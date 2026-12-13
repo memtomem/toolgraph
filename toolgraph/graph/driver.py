@@ -288,6 +288,9 @@ _IDENTIFIER = r"[A-Za-z_][A-Za-z0-9_]*"
 _DATETIME_CALL = re.compile(r"(?<![A-Za-z0-9_])datetime\s*\(\s*\)")
 _TYPE_CALL = re.compile(rf"(?<![A-Za-z0-9_])type\s*\(\s*({_IDENTIFIER})\s*\)")
 _LABELS_HEAD = re.compile(rf"(?<![A-Za-z0-9_])labels\s*\(\s*({_IDENTIFIER})\s*\)\s*\[\s*0\s*\]")
+_NODE_PROP_COMPREHENSION = re.compile(
+    rf"\[\s*({_IDENTIFIER})\s+IN\s+nodes\s*\(\s*({_IDENTIFIER})\s*\)\s*\|\s*\1\.({_IDENTIFIER})\s*\]"
+)
 _UNSUPPORTED_NEO4J_EXPRESSION = re.compile(r"(?<![A-Za-z0-9_])(?:datetime|type|labels)\s*\(")
 
 
@@ -302,6 +305,7 @@ def _ladybug_query(query: str) -> str:
     translated = _DATETIME_CALL.sub("current_timestamp()", query)
     translated = _TYPE_CALL.sub(r"label(\1)", translated)
     translated = _LABELS_HEAD.sub(r"label(\1)", translated)
+    translated = _NODE_PROP_COMPREHENSION.sub(r"list_transform(nodes(\2), \1 -> \1.\3)", translated)
     for field in TOOL_HINT_FIELDS:
         translated = re.sub(
             rf"\btool\.{field}\s*=\s*t\.{field}\b",

@@ -71,6 +71,7 @@ def test_ingest_is_idempotent(backend_graph):
         "reads": 1,
         "writes": 1,
         "governed_by": 1,
+        "contains": 0,
         "expected_exception": 0,
     }
 

@@ -15,7 +15,7 @@ from toolgraph.artifact_safety import safe_artifact
 from toolgraph.artifacts import canonical_json_bytes, sha256_bytes
 from toolgraph.graph import queries, selector
 from toolgraph.graph.driver import acquire_readonly_session
-from toolgraph.graph.schema import check_backend_schema_version
+from toolgraph.graph.schema import MAX_CONTAINMENT_DEPTH, check_backend_schema_version
 from toolgraph.manifest.ingest import _validate_manifest
 from toolgraph.manifest.parser import governance_digest
 from toolgraph.models import Governance, revalidated
@@ -155,6 +155,11 @@ def _hypothetical(s, gov, normalized, agent, candidates, resolved, observed_fact
     access = defaultdict(list)
     for key, mode, resource, prov in normalized["resolved_access"]:
         access[key].append((mode, resource, prov))
+    parent_of: dict[str, str] = {}
+    contains_prov: dict[tuple[str, str], dict] = {}
+    for parent, child, prov in normalized.get("resolved_containment", []):
+        parent_of[child] = parent
+        contains_prov[(parent, child)] = prov
     bindings = {(kind, ref): entries for kind, ref, entries in normalized["resolved_governed"]}
     policies = {p.id: p.effect for p in gov.policies}
     exceptions = defaultdict(list)
@@ -163,6 +168,23 @@ def _hypothetical(s, gov, normalized, agent, candidates, resolved, observed_fact
             exceptions[(key, policy)].append({"resource": resource, "reason": reason})
     authored = {key for _, key in grants} | set(access)
     authored |= {ref for (kind, ref), entries in bindings.items() if kind == "tool" and entries}
+
+    def _ancestor_chains(uri: str) -> list[list[str]]:
+        """Return chains ``[ancestor, ..., uri]`` for each ancestor up to MAX_CONTAINMENT_DEPTH."""
+        chains: list[list[str]] = []
+        chain = [uri]
+        cur = uri
+        visited = {uri}
+        while cur in parent_of and len(chains) < MAX_CONTAINMENT_DEPTH:
+            nxt = parent_of[cur]
+            if nxt in visited:
+                break
+            visited.add(nxt)
+            chain = [nxt, *chain]
+            chains.append(chain)
+            cur = nxt
+        return chains
+
     # Ingest prunes degree-zero tools after replacing authored edges. Only
     # EXPOSES is a crawl-owned Tool edge in the supported graph schema.
     facts, deny = {}, {}
@@ -186,15 +208,44 @@ def _hypothetical(s, gov, normalized, agent, candidates, resolved, observed_fact
                 if not _backed(policy_prov):
                     f["has_unbacked_edges"] = True
                 if policies[pid] == "DENY":
-                    _add_route(s, routes, ("resource", mode, resource, pid, prov, policy_prov))
+                    _add_route(
+                        s,
+                        routes,
+                        (0, "resource", mode, resource, None, None, pid, prov, policy_prov),
+                    )
+            for chain in _ancestor_chains(resource):
+                ancestor = chain[0]
+                child_on_hop = chain[1]
+                if not _backed(contains_prov[(ancestor, child_on_hop)]):
+                    f["has_unbacked_edges"] = True
+                for pid, policy_prov in bindings.get(("resource", ancestor), []):
+                    if not _backed(policy_prov):
+                        f["has_unbacked_edges"] = True
+                    if policies[pid] == "DENY":
+                        _add_route(
+                            s,
+                            routes,
+                            (
+                                1,
+                                "inherited_resource",
+                                mode,
+                                resource,
+                                ancestor,
+                                chain,
+                                pid,
+                                prov,
+                                policy_prov,
+                            ),
+                        )
         for pid, prov in bindings.get(("tool", key), []):
             if not _backed(prov):
                 f["has_unbacked_edges"] = True
             if policies[pid] == "DENY":
-                _add_route(s, routes, ("tool", None, None, pid, prov, None))
+                _add_route(s, routes, (2, "tool", None, None, None, None, pid, prov, None))
         # Match the database route ordering and resource-specific exception priority.
-        routes.sort(key=lambda x: (x[0], x[2] or "", x[3], x[1] or ""))
-        for via, mode, resource, pid, prov, policy_prov in routes:
+        routes.sort(key=lambda x: (x[0], x[3] or "", x[4] or "", x[6], x[2] or ""))
+        for _rank, via, mode, resource, governed_resource, chain, pid, prov, policy_prov in routes:
+            is_resource_via = via in ("resource", "inherited_resource")
             row = {
                 **prov,
                 "mode": mode,
@@ -203,14 +254,19 @@ def _hypothetical(s, gov, normalized, agent, candidates, resolved, observed_fact
                 "exceptions": [
                     e
                     for e in exceptions[(key, pid)]
-                    if e["resource"] is None or (via == "resource" and e["resource"] == resource)
+                    if e["resource"] is None or (is_resource_via and e["resource"] == resource)
                 ],
             }
+            if via == "inherited_resource":
+                row["governed_resource"] = governed_resource
+                row["chain_nodes"] = chain
             if policy_prov is not None:
                 row.update({f"gov_{k}": v for k, v in policy_prov.items()})
-            evidence = {"via": via, "policy": pid}
-            if via == "resource":
+            evidence = {"via": "resource" if is_resource_via else via, "policy": pid}
+            if is_resource_via:
                 evidence.update(mode=mode, resource=resource)
+            if via == "inherited_resource":
+                evidence["governed_resource"] = governed_resource
             evidence.update(queries._deny_fields(via, row, queries._name(key), classify=True))
             s.account(evidence)
             paths.append(evidence)

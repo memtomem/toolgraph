@@ -21,10 +21,21 @@ from toolgraph.artifact_safety import display_resource
 from toolgraph.graph import queries
 from toolgraph.graph.driver import acquire_readonly_session, read_session, session
 from toolgraph.graph.queries import resolve_tool_refs
-from toolgraph.graph.schema import bump_generation, check_backend_schema_version, exception_key
+from toolgraph.graph.schema import (
+    MAX_CONTAINMENT_DEPTH,
+    bump_generation,
+    check_backend_schema_version,
+    exception_key,
+)
 from toolgraph.manifest.parser import governance_digest
 from toolgraph.models import Governance, GovernedByBinding, edge_provenance_props, revalidated
-from toolgraph.uris import canonical_for_lookup, is_resource_ref, normalize_resource_uri
+from toolgraph.redaction import VALUE_WITHHELD, is_credential_shaped_identity, redact_text
+from toolgraph.uris import (
+    canonical_for_lookup,
+    containment_identity_error,
+    is_resource_ref,
+    normalize_resource_uri,
+)
 
 if TYPE_CHECKING:
     from neo4j import ManagedTransaction, Session
@@ -69,6 +80,8 @@ class GovernanceDiffReport:
     data_access_removed: list[dict[str, Any]] = field(default_factory=list)
     governed_by_added: list[dict[str, Any]] = field(default_factory=list)
     governed_by_removed: list[dict[str, Any]] = field(default_factory=list)
+    containment_added: list[dict[str, Any]] = field(default_factory=list)
+    containment_removed: list[dict[str, Any]] = field(default_factory=list)
     provenance_modified: list[dict[str, Any]] = field(default_factory=list)
     expected_exceptions_added: list[dict[str, Any]] = field(default_factory=list)
     expected_exceptions_removed: list[dict[str, Any]] = field(default_factory=list)
@@ -106,6 +119,9 @@ class GovernanceDiffReport:
         )
         lines.append(
             f"    Governed by: +{len(self.governed_by_added)} / -{len(self.governed_by_removed)}"
+        )
+        lines.append(
+            f"    Containment: +{len(self.containment_added)} / -{len(self.containment_removed)}"
         )
         lines.append(
             f"    Exceptions: +{len(self.expected_exceptions_added)} / "
@@ -168,6 +184,7 @@ def normalize_resolved(resolved: dict[str, Any]) -> dict[str, Any]:
     for field_name, width in (
         ("resolved_grants", 2),
         ("resolved_access", 3),
+        ("resolved_containment", 2),
         ("resolved_exceptions", 4),
     ):
         result[field_name] = list({row[:width]: row for row in resolved[field_name]}.values())
@@ -242,6 +259,91 @@ def _validate_manifest(
             resolved_access.append((key, da.mode, uri, edge_provenance_props(da.provenance)))
             authored_access.add((key, uri))
 
+    # Validate authored resource containment (ADR-0018) before governed_by
+    # collision checks so containment endpoints join manifest_resources and
+    # exception validation can walk ancestor chains.
+    resolved_containment: list[tuple] = []  # (parent, child, prov_props)
+    parent_of: dict[str, str] = {}
+    containment_resources: set[str] = set()
+    for rc in gov.resource_containment:
+        parent_err = containment_identity_error(rc.parent)
+        child_err = containment_identity_error(rc.child)
+        if parent_err is not None:
+            shown_parent = (
+                VALUE_WITHHELD
+                if is_credential_shaped_identity(rc.parent) or redact_text(rc.parent) != rc.parent
+                else display_resource(rc.parent)
+            )
+            warnings.append(f"CONTAINS: parent {shown_parent!r} invalid — {parent_err}")
+        if child_err is not None:
+            shown_child = (
+                VALUE_WITHHELD
+                if is_credential_shaped_identity(rc.child) or redact_text(rc.child) != rc.child
+                else display_resource(rc.child)
+            )
+            warnings.append(f"CONTAINS: child {shown_child!r} invalid — {child_err}")
+        if parent_err is not None or child_err is not None:
+            continue
+        containment_resources.add(rc.parent)
+        containment_resources.add(rc.child)
+        if rc.parent == rc.child:
+            warnings.append(
+                f"CONTAINS: resource {display_resource(rc.child)!r} cannot contain itself (cycle)"
+            )
+            continue
+        existing_parent = parent_of.get(rc.child)
+        if existing_parent is not None and existing_parent != rc.parent:
+            warnings.append(
+                f"CONTAINS: resource {display_resource(rc.child)!r} has multiple parents "
+                f"({display_resource(existing_parent)!r} and {display_resource(rc.parent)!r}) — "
+                f"containment must be a tree"
+            )
+            continue
+        parent_of[rc.child] = rc.parent
+        resolved_containment.append((rc.parent, rc.child, edge_provenance_props(rc.provenance)))
+
+    # Cycle and max-depth checks on the containment forest (ADR-0018).
+    reported_cycles: set[frozenset[str]] = set()
+    for child in sorted(parent_of):
+        seen_order: list[str] = [child]
+        seen_idx: dict[str, int] = {child: 0}
+        cur = child
+        hops = 0
+        while cur in parent_of:
+            nxt = parent_of[cur]
+            hops += 1
+            if nxt in seen_idx:
+                cycle_nodes = frozenset(seen_order[seen_idx[nxt] :])
+                if cycle_nodes not in reported_cycles:
+                    reported_cycles.add(cycle_nodes)
+                    warnings.append(
+                        f"CONTAINS: cycle detected involving {display_resource(nxt)!r} — "
+                        f"containment must be a tree"
+                    )
+                break
+            if hops > MAX_CONTAINMENT_DEPTH:
+                warnings.append(
+                    f"CONTAINS: chain ending at {display_resource(child)!r} exceeds maximum "
+                    f"depth {MAX_CONTAINMENT_DEPTH}"
+                )
+                break
+            seen_idx[nxt] = len(seen_order)
+            seen_order.append(nxt)
+            cur = nxt
+
+    def _ancestors(uri: str) -> list[str]:
+        out: list[str] = []
+        cur = uri
+        visited = {uri}
+        while cur in parent_of and len(out) < MAX_CONTAINMENT_DEPTH:
+            nxt = parent_of[cur]
+            if nxt in visited:
+                break
+            visited.add(nxt)
+            out.append(nxt)
+            cur = nxt
+        return out
+
     # Resolve governed_by first so exception validation can see the full
     # (resource→policy) and (tool→policy) reachability map.
     resolved_governed: list[tuple] = []  # (kind, key_or_uri, list[(pid, prov_props)])
@@ -250,11 +352,12 @@ def _validate_manifest(
     # Every resource this manifest gives a tool access to, canonical. Successful
     # ingest rebuilds all READS/WRITES edges from data_access, so this is the
     # full set of resources a resource-level DENY can act through.
-    manifest_resources = {uri for _, _, uri, _ in resolved_access}
-    manifest_resources |= {canonical_for_lookup(d.resource) for d in gov.data_access}
-    manifest_resources |= {
+    access_or_exc_resources = {uri for _, _, uri, _ in resolved_access}
+    access_or_exc_resources |= {canonical_for_lookup(d.resource) for d in gov.data_access}
+    access_or_exc_resources |= {
         canonical_for_lookup(e.resource) for e in gov.expected_exceptions if e.resource
     }
+    manifest_resources = access_or_exc_resources | containment_resources
     bound_in: dict[tuple[str, str, str], str] = {}  # (kind, target, policy) -> field
     for field_name, mapping in (
         ("governed_by", gov.governed_by),
@@ -286,10 +389,16 @@ def _validate_manifest(
                         f"governs"
                     )
                     continue
-                if kind == "tool" and canonical_for_lookup(node_ref) in manifest_resources:
+                canonical_node = canonical_for_lookup(node_ref)
+                if kind == "tool" and canonical_node in manifest_resources:
+                    where = (
+                        "data_access or expected_exceptions"
+                        if canonical_node in access_or_exc_resources
+                        else "resource_containment"
+                    )
                     warnings.append(
                         f"GOVERNED_BY: {node!r} reads as a tool but is also a resource in "
-                        f"data_access or expected_exceptions — move it to governed_tools or "
+                        f"{where} — move it to governed_tools or "
                         f"governed_resources to say which one the policy governs"
                     )
                     continue
@@ -383,8 +492,9 @@ def _validate_manifest(
         policy_resource_set = policy_resources.get(exc.policy, set())
         policy_tool_set = policy_tools.get(exc.policy, set())
         if resource_uri is not None:
-            # Specific resource: tool must READ/WRITE it AND that resource
-            # must be GOVERNED_BY this policy.
+            # Specific resource: tool must READ/WRITE it AND that resource (or
+            # one of its containment ancestors, ADR-0018) must be GOVERNED_BY
+            # this policy.
             shown = display_resource(exc.resource)
             if (key, resource_uri) not in authored_access:
                 warnings.append(
@@ -393,7 +503,8 @@ def _validate_manifest(
                     f"(agent {exc.agent!r}, policy {exc.policy!r})"
                 )
                 continue
-            if resource_uri not in policy_resource_set:
+            covered_resources = {resource_uri, *_ancestors(resource_uri)}
+            if not (covered_resources & policy_resource_set):
                 warnings.append(
                     f"EXPECTED_EXCEPTION: resource {shown!r} is not governed_by "
                     f"policy {exc.policy!r} in this manifest "
@@ -402,9 +513,14 @@ def _validate_manifest(
                 continue
         else:
             # Wildcard: tool must reach this policy via SOME path —
-            # a tool-touched resource governed by the policy, OR the tool
-            # itself directly governed by the policy.
-            reaches_via_resource = bool(tool_resources.get(key, set()) & policy_resource_set)
+            # a tool-touched resource (or any containment ancestor of it)
+            # governed by the policy, OR the tool itself directly governed by
+            # the policy.
+            touched = tool_resources.get(key, set())
+            reachable_resources = set(touched)
+            for uri in touched:
+                reachable_resources.update(_ancestors(uri))
+            reaches_via_resource = bool(reachable_resources & policy_resource_set)
             reaches_via_tool = key in policy_tool_set
             if not (reaches_via_resource or reaches_via_tool):
                 warnings.append(
@@ -444,6 +560,7 @@ def _validate_manifest(
     resolved = {
         "resolved_grants": resolved_grants,
         "resolved_access": resolved_access,
+        "resolved_containment": resolved_containment,
         "resolved_governed": resolved_governed,
         "resolved_exceptions": resolved_exceptions,
         "known_agents": known_agents,
@@ -474,6 +591,7 @@ def _ingest(
 
     resolved_grants = resolved["resolved_grants"]
     resolved_access = resolved["resolved_access"]
+    resolved_containment = resolved["resolved_containment"]
     resolved_governed = resolved["resolved_governed"]
     resolved_exceptions = resolved["resolved_exceptions"]
     known_agents = resolved["known_agents"]
@@ -482,7 +600,7 @@ def _ingest(
     # Deliberate size tradeoff: this transaction scales with the total number
     # of authored edges and cannot be batched — a partial apply could clear a
     # DENY and leave a false ALLOW (see the module docstring / ADR-0002).
-    tx.run("MATCH ()-[r:CAN_CALL|READS|WRITES|GOVERNED_BY]->() DELETE r")
+    tx.run("MATCH ()-[r:CAN_CALL|READS|WRITES|GOVERNED_BY|CONTAINS]->() DELETE r")
     # ExpectedException nodes are pure authored bookkeeping — clear and re-apply
     # alongside the edges so a removed exception promotes the row back to violation.
     tx.run("MATCH (e:ExpectedException) DETACH DELETE e")
@@ -617,6 +735,21 @@ def _ingest(
             SET r.source=row.source, r.confidence=row.confidence, r.evidence=row.evidence
             """,
             rows=tool_bindings,
+        )
+
+    if resolved_containment:
+        tx.run(
+            """
+            UNWIND $rows AS row
+            MERGE (parent:Resource {uri:row.parent})
+            MERGE (child:Resource {uri:row.child})
+            MERGE (parent)-[r:CONTAINS]->(child)
+            SET r.source=row.source, r.confidence=row.confidence, r.evidence=row.evidence
+            """,
+            rows=[
+                {"parent": parent, "child": child, **prov}
+                for parent, child, prov in resolved_containment
+            ],
         )
 
     # ADR-0001: node existence is a truth signal, for Resources too. A
@@ -841,6 +974,40 @@ def _compute_dry_run_diff(
                 }
             )
 
+    # Resource Containment (ADR-0018)
+    db_containment = {}
+    for row in s.run(
+        "MATCH (p:Resource)-[r:CONTAINS]->(c:Resource) "
+        "RETURN p.uri AS parent, c.uri AS child, "
+        "r.source AS source, r.confidence AS confidence, r.evidence AS evidence"
+    ):
+        db_containment[(row["parent"], row["child"])] = queries.row_provenance(row)
+    prop_containment = {
+        (parent, child): prov_props
+        for parent, child, prov_props in resolved["resolved_containment"]
+    }
+    containment_added = [
+        {"parent": parent, "child": child, "provenance": prov}
+        for (parent, child), prov in sorted(prop_containment.items())
+        if (parent, child) not in db_containment
+    ]
+    containment_removed = [
+        {"parent": parent, "child": child}
+        for (parent, child) in sorted(db_containment.keys())
+        if (parent, child) not in prop_containment
+    ]
+    for parent, child in sorted(set(db_containment) & set(prop_containment)):
+        if db_containment[(parent, child)] != prop_containment[(parent, child)]:
+            provenance_modified.append(
+                {
+                    "kind": "containment",
+                    "parent": parent,
+                    "child": child,
+                    "before": db_containment[(parent, child)],
+                    "after": prop_containment[(parent, child)],
+                }
+            )
+
     # Expected Exceptions
     db_exceptions = {}
     for row in s.run(
@@ -888,11 +1055,15 @@ def _compute_dry_run_diff(
         r["uri"]
         for r in s.run("MATCH (:MCPServer)-[:PROVIDES]->(res:Resource) RETURN res.uri AS uri")
     }
-    prop_authored_resources = {uri for _, _, uri, _ in resolved["resolved_access"]} | {
-        ref
-        for kind, ref, bindings in resolved["resolved_governed"]
-        if kind == "resource" and bindings
-    }
+    prop_authored_resources = (
+        {uri for _, _, uri, _ in resolved["resolved_access"]}
+        | {
+            ref
+            for kind, ref, bindings in resolved["resolved_governed"]
+            if kind == "resource" and bindings
+        }
+        | {uri for pair in prop_containment for uri in pair}
+    )
     resources_created = sorted(prop_authored_resources - db_resources)
     resources_pruned = sorted(
         [
@@ -901,9 +1072,11 @@ def _compute_dry_run_diff(
             if uri not in crawled_resources and uri not in prop_authored_resources
         ]
     )
-    lost_authored_resources = {uri for (_, _, uri) in db_access} | {
-        ref for (kind, ref, _) in db_governed if kind == "resource"
-    }
+    lost_authored_resources = (
+        {uri for (_, _, uri) in db_access}
+        | {ref for (kind, ref, _) in db_governed if kind == "resource"}
+        | {uri for pair in db_containment for uri in pair}
+    )
     resources_retained_crawled = sorted(
         [
             uri
@@ -953,6 +1126,8 @@ def _compute_dry_run_diff(
         "data_access_removed": data_access_removed,
         "governed_by_added": governed_by_added,
         "governed_by_removed": governed_by_removed,
+        "containment_added": containment_added,
+        "containment_removed": containment_removed,
         "provenance_modified": provenance_modified,
         "expected_exceptions_added": expected_exceptions_added,
         "expected_exceptions_removed": expected_exceptions_removed,
@@ -995,6 +1170,8 @@ def governance_counts() -> dict[str, int]:
         UNION ALL
         MATCH ()-[r:GOVERNED_BY]->() RETURN 'governed_by' AS name, count(r) AS count
         UNION ALL
+        MATCH ()-[r:CONTAINS]->() RETURN 'contains' AS name, count(r) AS count
+        UNION ALL
         MATCH (n:ExpectedException) RETURN 'expected_exception' AS name, count(n) AS count
     """
     names = (
@@ -1004,6 +1181,7 @@ def governance_counts() -> dict[str, int]:
         "reads",
         "writes",
         "governed_by",
+        "contains",
         "expected_exception",
     )
     with read_session() as s:
