@@ -66,12 +66,12 @@ stdio servers.
   get `BackendConfigurationError`; MCP calls answer `backend_misconfigured`
   with cause `neo4j_uri_invalid`.
 - **`crawl` checks its backend first:** an unknown `TOOLGRAPH_BACKEND`,
-  Neo4j without the `neo4j` extra and a `NEO4J_URI` with an unusable scheme,
-  path, fragment or user info are refused before any server is launched, and
-  so, with `--servers`, are a missing or conflicting backend configuration
-  and an unreadable runtime config; 0.4.1 found them after the whole crawl.
-  A URI only the driver refuses, an unreachable
-  server and rejected credentials still surface after the crawl.
+  Neo4j without the `neo4j` extra and, with `--servers`, a missing or
+  conflicting backend configuration or an unreadable runtime config are
+  refused before any server is launched, where 0.4.1 found them after the
+  whole crawl. The `NEO4J_URI` refusals above happen at the same point. A
+  URI only the driver refuses, an unreachable server and rejected
+  credentials still surface after the crawl.
 - **Usage errors:** `crawl --max-catalog-records 0` / `--max-catalog-bytes 0`
   exit 2 instead of 1, a `--timeout` of 0, below 0 or `nan` is refused
   (exit 2), and Toolgraph's usage errors that name a parameter quote it as
