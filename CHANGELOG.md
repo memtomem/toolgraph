@@ -19,9 +19,10 @@ stdio servers.
   table. After upgrading, graph queries refuse an un-upgraded Ladybug
   database (MCP: `backend_misconfigured`, cause `schema_not_initialized`;
   CLI: an `ERROR:` line naming `toolgraph init-schema`); `doctor` reports
-  the missing table, and `check` tests only the connection. Run `toolgraph init-schema` once per database, or any
-  writer such as `crawl` or `ingest-manifest`, to add the table in place
-  without erasing data. Existing Neo4j v1 databases need no step.
+  the missing table, and `check` tests only the connection. Run `toolgraph
+  init-schema` once per database: it adds the table in place and changes no
+  data. A writer such as `crawl` or `ingest-manifest` adds it too, but also
+  does its usual work on the graph. Existing Neo4j v1 databases need no step.
 - **stdout carries only a command's output (#272).** `crawl` `[error]` /
   `[warn]` lines, `ingest-manifest` `REJECTED` headlines and `[warn]` /
   `[info]` notices, and `reset`'s refusal without `--yes` go to stderr. A
@@ -38,9 +39,11 @@ stdio servers.
 - **New keys in existing JSON**, even for a manifest without containment:
   `ingest-manifest --dry-run --json` gains `containment_added` and
   `containment_removed` (its text gains a `Containment:` line), the ingest
-  counts gain `contains`. On the Ladybug backend, empty `granted_to`, `resources_governed` and
-  `tools_governed_directly` lists print `[]` instead of `null`, and those
-  lists are sorted on both backends.
+  counts gain `contains`. In `orphan-policies` and `unmapped-tools --all`
+  (and the matching MCP tools and `audit-report` sections), an empty
+  `granted_to`, `resources_governed` or `tools_governed_directly` list
+  prints `[]` instead of `null` on the Ladybug backend, and each list is
+  sorted on both backends.
 - **Policy bundles (STM and other consumers):** `schema_version` stays `1`,
   but a tool rejected by an inherited `DENY` carries `paths` strings with
   `<-CONTAINS-` hops, and inherited `DENY` rows from the query commands carry
@@ -49,7 +52,8 @@ stdio servers.
 - **Manifests 0.4.1 ingested can be rejected (#280).** A `governed_by` key
   whose shape reads as a resource URI but also names a crawled tool, or that
   reads as a tool but is also a resource in `data_access`,
-  `expected_exceptions` or `resource_containment`, rejects the manifest; move the key to
+  `expected_exceptions` or `resource_containment`, rejects the manifest;
+  move the key to
   `governed_tools` or `governed_resources`.
 - **`blast-radius` lookups (#280):** a name that is both a resource and a
   policy id is an error (CLI exit 2, MCP error reply) until `--kind` /
@@ -61,11 +65,12 @@ stdio servers.
   name the database in `NEO4J_DATABASE`. Python callers of `get_driver()`
   get `BackendConfigurationError`; MCP calls answer `backend_misconfigured`
   with cause `neo4j_uri_invalid`.
-- **`crawl` checks its backend first:** a missing or conflicting backend
-  configuration, an unknown `TOOLGRAPH_BACKEND`, Neo4j without the `neo4j`
-  extra and a `NEO4J_URI` with an unusable scheme, path, fragment or user
-  info are refused before any server is launched, where 0.4.1 found them
-  after the whole crawl. A URI only the driver refuses, an unreachable
+- **`crawl` checks its backend first:** an unknown `TOOLGRAPH_BACKEND`,
+  Neo4j without the `neo4j` extra and a `NEO4J_URI` with an unusable scheme,
+  path, fragment or user info are refused before any server is launched, and
+  so, with `--servers`, are a missing or conflicting backend configuration
+  and an unreadable runtime config; 0.4.1 found them after the whole crawl.
+  A URI only the driver refuses, an unreachable
   server and rejected credentials still surface after the crawl.
 - **Usage errors:** `crawl --max-catalog-records 0` / `--max-catalog-bytes 0`
   exit 2 instead of 1, a `--timeout` of 0, below 0 or `nan` is refused
@@ -216,11 +221,13 @@ stdio servers.
     `ingest-manifest --dry-run` all account for containment.
   - Uses additive DDL (`BACKEND_SCHEMA_VERSION` stays `1`): existing Neo4j v1
     databases work immediately, and existing Ladybug v1 databases add the
-    `CONTAINS` relationship table in place via `toolgraph init-schema` (or any
-    writer) without losing data. A manifest that leaves `resource_containment`,
+    `CONTAINS` relationship table in place via `toolgraph init-schema`, which
+    changes no data. A manifest that leaves `resource_containment`,
     `governed_tools` and `governed_resources` all empty keeps the
-    `governance_digest` 0.4.1 computed, so observation exports and bundles
-    recorded against it stay valid.
+    `governance_digest` 0.4.1 computed. The digest is one of the checks an
+    observation export or bundle is held to; the graph instance and
+    generation checks still apply, and re-ingesting a manifest bumps the
+    generation.
 - `governed_tools` and `governed_resources` manifest fields (#280): the same
   bindings as `governed_by`, with the target kind stated instead of read from the key.
   A `governed_tools` key is checked as an identity even when it looks like a
@@ -256,7 +263,8 @@ stdio servers.
   state fields (MCP tools and `audit-report --format json`), and every
   artifact command (`preflight`, `control-preflight`, `policy compile`,
   `policy review-plan`, `policy propose`, `policy impact`,
-  `ingest-manifest --dry-run`) and `policy check` stop with `ERROR: a graph reset is in
+  `ingest-manifest --dry-run`) and `policy check` stop with `ERROR: a graph
+  reset is in
   progress or did not finish; retry after it finishes, or run toolgraph reset
   --yes once no reset process is left`. `ingest-manifest --dry-run` used to
   end in a traceback when the graph state moved on every retry; it prints one
