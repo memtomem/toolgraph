@@ -6,6 +6,35 @@ All notable changes to Toolgraph are documented here.
 
 ### Changed
 
+- Stream purity now applies to non-JSON operational commands as well
+  (#272, ADR-0003 Decision 4): `crawl` per-server `[error]` lines and `[warn]`
+  lines, `ingest-manifest` `REJECTED` / `DRY-RUN REJECTED` headlines, `[warn]`
+  lines and `[info]` notices, and `reset` refusal without `--yes` now go to
+  stderr rather than stdout. Scripts that parsed those diagnostics from stdout
+  must switch to stderr.
+- Canonical output flag and unified file-write receipts (#273, ADR-0003
+  Decision 5):
+  - Every command that writes a user-named output file (`preflight`,
+    `control-preflight`, `policy impact`, `policy compile`,
+    `policy review-plan`, `policy propose`) accepts `--output` / `-o`
+    (`init` with `--state-dir` and `example init` keep their existing
+    plain-text output). `preflight` and `control-preflight` keep `--out` as a
+    silent hidden compatibility alias (deprecated in favor of `--output` / `-o`;
+    passing both `--output` and `--out` exits 2).
+  - Those six user-named output-file commands now emit an indented JSON receipt
+    on stdout via one shared helper whose `output` field passes through
+    `display_path` so a credential-shaped destination path never leaks into the
+    receipt. `policy impact --output` now emits `artifact_digest`
+    (`sha256:...`), `graph_state`, `agent`, `profile`, and `format` instead of
+    single-line `{"output", "digest", "kind"}`; `policy propose --output` now
+    emits an indented JSON receipt (`kind: "toolgraph.policy-proposal"`,
+    `artifact_digest`, `additions`) instead of plain text
+    `Wrote proposal to ...`. `policy compile` keeps `bundle_digest` (bare hex).
+  - `--profile` now shares one option declaration and help string across every
+    command that accepts it.
+- The unknown-agent CLI rule and its explicit exceptions (`check-access`,
+  `preflight`, `policy impact`) are now documented as ADR-0003 Decision 6 and
+  in the README (#274). Exit codes are unchanged.
 - A `governed_by` key that names both a tool and a resource now rejects the
   manifest (#280). The key's shape picks the target (a URI scheme means a resource),
   so the policy governed only one of the two and the other read as ALLOW: a
