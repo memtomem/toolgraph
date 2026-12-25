@@ -138,17 +138,17 @@ def test_the_cli_catches_the_class_typer_reports_usage_errors_with():
             ["eligible-tools", "a", "b", "--profile", "prod"],
             "Invalid value for '--profile': unknown profile 'prod' — expected one of",
         ),
-        (
-            ["crawl", "--timeout", "soon"],
-            "Invalid value for '--timeout': 'soon' is not a valid float.",
-        ),
+        # The reason after the option is Typer's own text, and it changes
+        # between Typer releases.
+        (["crawl", "--timeout", "soon"], "Invalid value for '--timeout': "),
     ],
 )
-def test_ordinary_usage_errors_are_unchanged(args, shown):
+def test_ordinary_usage_errors_are_not_withheld(args, shown):
     result = _run(args)
 
     assert result.exit_code == 2
     assert shown in flat_output(result.output)
+    assert WITHHELD not in flat_output(result.output)
 
 
 def test_an_unknown_profile_keeps_the_valid_profiles_when_its_value_goes():
@@ -372,14 +372,32 @@ def test_display_path_shows_a_path_whole_or_not_at_all(path, shown):
     assert display_path(path) == shown
 
 
-def test_ordinary_text_still_goes_through_the_scrubber():
-    """No token is credential-shaped, so the message is scrubbed, not withheld."""
-    result = _run(["crawl", "--timeout", "token:QXZQ"])
+@pytest.mark.parametrize(
+    ("args", "where"),
+    [
+        (["token:QXZQ"], "No such command "),
+        (
+            ["eligible-tools", "a", "b", "--profile", "token:QXZQ"],
+            "Invalid value for '--profile': ",
+        ),
+        (
+            ["review-candidates", "annotate", "r", "c", "--status", "token:QXZQ"],
+            "Invalid value for '--status': ",
+        ),
+    ],
+    ids=["command", "toolgraph-option-error", "typer-option-error"],
+)
+def test_ordinary_text_still_goes_through_the_scrubber(args, where):
+    """No token is credential-shaped, so the message is scrubbed, not withheld.
+
+    Typer's error is one for a choice: newer releases no longer repeat an
+    invalid number, and put other text before the value."""
+    result = _run(args)
 
     assert result.exit_code == 2
-    assert "Invalid value for '--timeout': 'token=<redacted> is not a valid float." in flat_output(
-        result.output
-    )
+    output = flat_output(result.output)
+    assert where in output
+    assert "'token=<redacted>" in output
     _assert_hidden(result.output)
 
 

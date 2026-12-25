@@ -39,6 +39,7 @@ from toolgraph.models import (
     ServerSpec,
     ToolRecord,
 )
+from toolgraph.redaction import WITHHELD
 
 
 def _load(server: str, tools: list[ToolRecord] = (), resources: list[str] = ()) -> None:
@@ -646,9 +647,12 @@ def test_crawl_forwards_the_budget_options(backend_graph, tmp_path, monkeypatch)
     args = ["crawl", "--servers", path, "--max-catalog-bytes", "123", "--max-catalog-records", "4"]
 
     assert CliRunner().invoke(cli.app, args).exit_code == 0
+    lowest = ["--max-catalog-bytes", "1", "--max-catalog-records", "1"]
+    assert CliRunner().invoke(cli.app, ["crawl", "--servers", path, *lowest]).exit_code == 0
     assert CliRunner().invoke(cli.app, ["crawl", "--servers", path]).exit_code == 0
     assert seen == [
         CatalogBudget(max_records=4, max_bytes=123),
+        CatalogBudget(max_records=1, max_bytes=1),
         CatalogBudget(),
     ]
 
@@ -666,6 +670,9 @@ def test_crawl_rejects_a_non_positive_budget_as_a_usage_error(
     )
     assert result.exit_code == 2
     assert result.stdout == ""
-    assert flat_output(result.stderr) == usage_error_text(
-        "crawl [OPTIONS]", f"Invalid value for '{option}': 0 is not in the range x>=1."
+    # The reason after the option is Typer's own text, and it changes between
+    # Typer releases.
+    assert flat_output(result.stderr).startswith(
+        usage_error_text("crawl [OPTIONS]", f"Invalid value for '{option}': ")
     )
+    assert WITHHELD not in flat_output(result.stderr)
