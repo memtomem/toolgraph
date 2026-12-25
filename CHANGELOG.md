@@ -29,13 +29,14 @@ All notable changes to Toolgraph are documented here.
   servers provide, and for every exposed tool with no READS/WRITES a
   `data_access` row with `resource` and `mode` left null, which
   `ingest-manifest` refuses until both are set. The command only reads the
-  graph, and it is CLI only. Server names, tool keys and the
-  resource URIs it shows print as stored, so the note in `SECURITY.md`
-  applies: do not put credentials in them. A `scheme://` resource URI with
-  userinfo, a query or a fragment, or one Toolgraph cannot display whole, is
-  counted and not shown, so no shortened URI is printed; that is
-  a display rule, not a secret filter. Tool descriptions, input schemas and
-  endpoints are not printed, and a server that has not been crawled does not
+  graph, and it is CLI only. Tables escape the names they
+  show, and the YAML blocks for resources and rows read back exactly. No
+  credential rule withholds a server name or tool key, so the note in
+  `SECURITY.md` applies: do not put credentials in them. A `scheme://`
+  resource URI with userinfo, a query or a fragment, or one Toolgraph cannot
+  display whole, is counted and not shown; that is a display rule, not a
+  secret filter. Tool descriptions, input schemas and endpoints are not
+  printed, and a server that has not been crawled does not
   appear.
 
 ## 0.5.0 - 2026-12-13

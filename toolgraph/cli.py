@@ -883,10 +883,10 @@ def worksheet() -> None:
     For writing governance.yaml: every exposed tool with its annotation hints
     (the server's self-claims, ADR-0006) and how much is authored on it, and
     a `data_access` row to fill in for each tool with no READS/WRITES yet.
-    Server names and tool keys print as stored. A resource URI
-    prints as stored or is only counted: a `scheme://` URI with userinfo, a
-    query or a fragment is not shown. That is a display rule, not a secret
-    filter.
+    No credential rule withholds a server name or tool key. Tables escape what
+    they show; the YAML blocks hold exact values. A resource URI prints whole
+    or is only counted: a `scheme://` URI with userinfo, a query or a fragment
+    is not shown. That is a display rule, not a secret filter.
     """
     try:
         document = worksheet_markdown(build_worksheet())

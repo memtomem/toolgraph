@@ -13,6 +13,7 @@ import unicodedata
 from pathlib import Path
 
 import pytest
+import yaml
 from typer.testing import CliRunner
 
 import toolgraph
@@ -35,7 +36,8 @@ BS = chr(92)  # spelled out wherever a literal would otherwise hold a backslash-
 HEAD = [
     "# toolgraph governance worksheet",
     "",
-    "Crawled facts and the authored coverage on them.",
+    "Crawled facts and the authored coverage on them. Tables escape the names they show: "
+    "copy tool keys and resource URIs from the YAML blocks.",
     "",
     "| Scope | Count |",
     "| --- | ---: |",
@@ -50,7 +52,6 @@ TOOLS_HEAD = [
     "| Authored WRITES | Agents granted | Policies bound to the tool |",
     "| --- | --- | ---: | ---: | ---: | ---: |",
 ]
-RESOURCES_HEAD = ["| Resource | Provided by |", "| --- | --- |"]
 ROWS_INTRO = (
     "One row per tool, in the shape of a `data_access` entry. `resource` and `mode` are "
     "null, and `ingest-manifest` refuses a row until both are set. A manifest that ingests "
@@ -86,8 +87,11 @@ UNGOVERNED_QUICKSTART = "\n".join(
         "",
         "## Resources a server provides",
         "",
-        *RESOURCES_HEAD,
-        r"| file:///demo/notes | policy\-gateway |",
+        "```yaml",
+        "- resource: file:///demo/notes",
+        "  provided_by:",
+        "  - policy-gateway",
+        "```",
         "",
         "## Exposed tools with no authored READS/WRITES",
         "",
@@ -168,10 +172,15 @@ SEED = "\n".join(
         "",
         "## Resources a server provides",
         "",
-        *RESOURCES_HEAD,
-        "| file:///alpha/b | alpha |",
-        "| file:///shared/a | alpha |",
-        "| file:///shared/a | beta |",
+        "```yaml",
+        "- resource: file:///alpha/b",
+        "  provided_by:",
+        "  - alpha",
+        "- resource: file:///shared/a",
+        "  provided_by:",
+        "  - alpha",
+        "  - beta",
+        "```",
         "",
         "1" + NOT_SHOWN,
         "",
@@ -213,16 +222,37 @@ def _section(document: str, title: str) -> list[str]:
 
 
 def _payload(document: str) -> str:
-    """The YAML block's text, from a fence nothing inside it can close."""
+    """The last YAML block's text, from a fence nothing inside it can close."""
     lines = document.split("\n")
     opening = [i for i, line in enumerate(lines) if re.fullmatch(r"`{3,}yaml", line)]
-    assert len(opening) == 1, opening
-    fence = lines[opening[0]].removesuffix("yaml")
-    closing = lines.index(fence, opening[0] + 1)
+    start = opening[-1]
+    fence = lines[start].removesuffix("yaml")
+    closing = lines.index(fence, start + 1)
     assert lines[closing + 1 :] == [""], "the block ends the document"
-    payload = "\n".join(lines[opening[0] + 1 : closing])
+    payload = "\n".join(lines[start + 1 : closing])
     assert len(fence) > max((len(run) for run in re.findall("`+", payload)), default=0)
     return payload
+
+
+def _resources(document: str) -> list[dict]:
+    """The resource block's entries; its fence must close and outlast its payload."""
+    lines = _section(document, "Resources a server provides")
+    fence = lines[0].removesuffix("yaml")
+    assert set(fence) == {"`"}
+    payload = "\n".join(lines[1 : lines.index(fence, 1)])
+    assert len(fence) > max((len(run) for run in re.findall("`+", payload)), default=2)
+    return yaml.safe_load(payload)
+
+
+def _effects() -> list[tuple[str, str, str]]:
+    with driver.read_session() as s:
+        return sorted(
+            (r["tool"], mode, r["uri"])
+            for mode in ("READS", "WRITES")
+            for r in s.run(
+                f"MATCH (t:Tool)-[:{mode}]->(r:Resource) RETURN t.key AS tool, r.uri AS uri"
+            )
+        )
 
 
 def _rows(document: str, tmp_path: Path) -> list[dict]:
@@ -357,12 +387,15 @@ def test_governed_quickstart_graph_counts_what_the_manifest_authored(backend_gra
         "| 1 | 0 | 1 | 0 |",
     ]
     assert _section(out, "Exposed tools with no authored READS/WRITES") == ["None."]
-    assert "`" * 3 not in out
+    assert out.count("```yaml") == 1  # the resources, and no rows to fill in
     # The DENY policy binds a resource the manifest names and no server
     # provides; it is governance, not catalog.
     assert _section(out, "Resources a server provides") == [
-        *RESOURCES_HEAD,
-        r"| file:///demo/notes | policy\-gateway |",
+        "```yaml",
+        "- resource: file:///demo/notes",
+        "  provided_by:",
+        "  - policy-gateway",
+        "```",
     ]
     assert "file:///demo/drafts" not in out
 
@@ -428,13 +461,9 @@ def test_rows_are_in_code_point_order_whatever_order_they_were_loaded_in(backend
         *TOOLS_HEAD,
         *(f"| {server}::{name} | none | 0 | 0 | 0 | 0 |" for server in servers for name in names),
     ]
-    assert _section(out, "Resources a server provides") == [
-        *RESOURCES_HEAD,
-        *(
-            f"| file:///r/{leaf} | {server} |"
-            for leaf in ("B", "D", "c", "n", "q", "x")
-            for server in servers
-        ),
+    assert _resources(out) == [
+        {"resource": f"file:///r/{leaf}", "provided_by": servers}
+        for leaf in ("B", "D", "c", "n", "q", "x")
     ]
     assert _rows(out, tmp_path) == _null_rows(
         *(f"{server}::{name}" for server in servers for name in names)
@@ -555,7 +584,6 @@ HOSTILE_SERVER_CELL = "evil" + BS + "|&lt;b&gt;" + BS + BS + "u202ex"
 HOSTILE_KEY_CELL = (
     HOSTILE_SERVER_CELL + "::t" + BS + "`1" + BS + BS + "n" + BS + BS + "u001b" + BS + "[31m"
 )
-HOSTILE_RESOURCE_CELL = "file:///x" + BS + "|&lt;i&gt;" + BS + "`"
 
 
 def test_hostile_values_stay_inside_their_cells(tmp_path):
@@ -590,8 +618,11 @@ def test_hostile_values_stay_inside_their_cells(tmp_path):
             "",
             "## Resources a server provides",
             "",
-            *RESOURCES_HEAD,
-            f"| {HOSTILE_RESOURCE_CELL} | {HOSTILE_SERVER_CELL} |",
+            "```yaml",
+            "- resource: file:///x|<i>`",
+            "  provided_by:",
+            '  - "evil|<b>' + BS + 'u202Ex"',
+            "```",
             "",
             "## Exposed tools with no authored READS/WRITES",
             "",
@@ -614,17 +645,32 @@ def test_hostile_values_stay_inside_their_cells(tmp_path):
     ] == []
 
 
-def test_each_provider_of_a_resource_has_its_own_row():
-    def rows(*names: str) -> list[str]:
-        out = worksheet_markdown(
-            _catalog(resources=[{"resource": "file:///r", "provided_by": list(names)}])
-        )
-        assert "| resources a server provides | 1 |" in out.split("\n")
-        return _section(out, "Resources a server provides")[2:]
+def test_resources_and_providers_read_back_exactly():
+    stored = [
+        {"resource": "file:///demo/draft_v1.txt", "provided_by": ["alpha", " alpha"]},
+        {"resource": "file:///x|<i>`", "provided_by": ["alpha, beta"]},
+        {"resource": "file:///y", "provided_by": ["alpha", "beta", "a<br>b", "- c", "```"]},
+    ]
+    out = worksheet_markdown(_catalog(resources=stored))
+    assert _resources(out) == stored
+    assert "| resources a server provides | 3 |" in out.split("\n")
 
-    assert rows("alpha", "beta") == ["| file:///r | alpha |", "| file:///r | beta |"]
-    assert rows("alpha, beta") == ["| file:///r | alpha, beta |"]
-    assert rows("a<br>b") == ["| file:///r | a&lt;br&gt;b |"]
+
+def test_a_resource_copied_from_the_block_is_the_crawled_one(backend_graph, tmp_path):
+    """The table escaper would write `draft\\_v1`, which ingest accepts as a
+    different resource (`draft/_v1`)."""
+    uri = "file:///demo/draft_v1.txt"
+    loader.load_crawl_result(
+        CrawlResult(
+            server_name="s", tools=[ToolRecord(name="t")], resources=[ResourceRecord(uri=uri)]
+        )
+    )
+    copied = _resources(_run())[0]["resource"]
+    path = _manifest(tmp_path, f"- tool: s::t\n  resource: {copied}\n  mode: READS")
+    result = CliRunner().invoke(cli.app, ["ingest-manifest", "--governance", str(path)])
+    assert result.exit_code == 0, result.output
+    assert _effects() == [("s::t", "READS", uri)]
+    assert loader.graph_counts()["resource"] == 1
 
 
 def test_names_and_keys_print_as_stored_with_no_credential_rule(backend_graph, tmp_path):
@@ -655,7 +701,7 @@ def test_the_local_process_column_follows_the_stored_transport(transport, cells)
     assert _section(out, "Servers") == [*SERVERS_HEAD, f"| s | {cells} | 0 | 0 |"]
 
 
-def test_remote_transports_from_a_crawl_started_no_local_process(backend_graph):
+def test_stored_remote_transports_read_as_no_local_process(backend_graph):
     for name, transport in (("events", "sse"), ("web", "streamable-http")):
         loader.load_crawl_result(
             CrawlResult(server_name=name, transport=transport, endpoint=f"https://{name}.example")
@@ -759,9 +805,14 @@ def test_a_resource_prints_whole_or_is_counted(backend_graph):
     )
     out = _run()
     assert _section(out, "Resources a server provides") == [
-        *RESOURCES_HEAD,
-        "| file:///demo/notes | s |",
-        r"| mailto:someone@example\.com | s |",
+        "```yaml",
+        "- resource: file:///demo/notes",
+        "  provided_by:",
+        "  - s",
+        "- resource: mailto:someone@example.com",
+        "  provided_by:",
+        "  - s",
+        "```",
         "",
         "2" + NOT_SHOWN,
     ]
@@ -786,7 +837,13 @@ def test_the_resource_rule_is_a_display_rule_not_a_secret_filter(uri):
     """A port, an opaque URI's query and a path segment print as stored: the
     graph stores resource URIs as written (SECURITY.md)."""
     out = worksheet_markdown(_catalog(resources=[{"resource": uri, "provided_by": ["s"]}]))
-    assert _section(out, "Resources a server provides") == [*RESOURCES_HEAD, f"| {uri} | s |"]
+    assert _section(out, "Resources a server provides") == [
+        "```yaml",
+        f"- resource: {uri}",
+        "  provided_by:",
+        "  - s",
+        "```",
+    ]
 
 
 # --- what the fixed sentence above the block says ---------------------------
@@ -848,7 +905,7 @@ def test_a_manifest_of_completed_rows_alone_replaces_all_governance(backend_grap
     }
     path = _manifest(
         tmp_path,
-        "- tool: policy-gateway::publish_note\n  resource: file:///demo/drafts\n  mode: WRITES",
+        "- tool: policy-gateway::publish_note\n  resource: file:///demo/other\n  mode: WRITES",
     )
     result = CliRunner().invoke(cli.app, ["ingest-manifest", "--governance", str(path)])
     assert result.exit_code == 0, result.output
@@ -862,6 +919,7 @@ def test_a_manifest_of_completed_rows_alone_replaces_all_governance(backend_grap
         "contains": 0,
         "expected_exception": 0,
     }
+    assert _effects() == [("policy-gateway::publish_note", "WRITES", "file:///demo/other")]
 
 
 # --- reading -----------------------------------------------------------------
@@ -931,8 +989,11 @@ def test_a_read_the_graph_changed_under_is_thrown_away_whole(monkeypatch):
         "| second::t | none | 0 | 0 | 0 | 0 |",
     ]
     assert _section(out, "Resources a server provides") == [
-        *RESOURCES_HEAD,
-        "| file:///second | second |",
+        "```yaml",
+        "- resource: file:///second",
+        "  provided_by:",
+        "  - second",
+        "```",
     ]
     assert _payload(out) == "- tool: second::t\n  resource: null\n  mode: null"
     assert "| agents (whole graph) | 2 |" in out.split("\n")

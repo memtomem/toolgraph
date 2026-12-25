@@ -1,9 +1,9 @@
 """Read-only authoring worksheet: the crawled catalog and the authored coverage on it.
 
 Three kinds of graph string are printed: server names, tool keys and resource
-URIs. Names and keys are identities and print as stored, as the query
-commands print them. Everything else in the document is fixed text, a
-transport value or a count.
+URIs. No credential rule withholds a name or key, as in the query commands.
+Tables escape them for display; the YAML blocks read back exactly.
+Everything else in the document is fixed text, a transport value or a count.
 """
 
 from __future__ import annotations
@@ -56,6 +56,13 @@ def _prints_whole(uri: str) -> bool:
     return display_resource(uri) == uri
 
 
+def _yaml_block(rows: list[dict]) -> str:
+    # The copy source for identifiers. The dumper's own escaping is what makes
+    # a value read back exactly, so nothing rewrites the dumped text. A table
+    # cell cannot be one: `draft\_v1` in a manifest names another resource.
+    return fenced_block(yaml.safe_dump(rows, sort_keys=False).rstrip("\n"), "yaml")
+
+
 def _table(head: list[str], rows: list[str]) -> list[str]:
     return [*head, *rows] if rows else ["None."]
 
@@ -69,7 +76,8 @@ def worksheet_markdown(worksheet: dict) -> str:
     lines = [
         "# toolgraph governance worksheet",
         "",
-        "Crawled facts and the authored coverage on them.",
+        "Crawled facts and the authored coverage on them. Tables escape the names they show: "
+        "copy tool keys and resource URIs from the YAML blocks.",
         "",
         "| Scope | Count |",
         "| --- | ---: |",
@@ -116,17 +124,12 @@ def worksheet_markdown(worksheet: dict) -> str:
         "## Resources a server provides",
         "",
     ]
-    if shown or not resources:
-        lines += _table(
-            ["| Resource | Provided by |", "| --- | --- |"],
-            # A row per provider: any separator inside one cell could be part
-            # of a server's name.
-            [
-                f"| {display(r['resource'])} | {display(name)} |"
-                for r in shown
-                for name in r["provided_by"]
-            ],
+    if shown:
+        lines.append(
+            _yaml_block([{key: r[key] for key in ("resource", "provided_by")} for r in shown])
         )
+    elif not resources:
+        lines.append("None.")
     if len(shown) < len(resources):
         if shown:
             lines.append("")
@@ -134,10 +137,7 @@ def worksheet_markdown(worksheet: dict) -> str:
     lines += ["", "## Exposed tools with no authored READS/WRITES", ""]
     if unmapped:
         rows = [{"tool": t["tool_key"], "resource": None, "mode": None} for t in unmapped]
-        # The dumper's own escaping is what makes a key read back exactly,
-        # so nothing rewrites the dumped text.
-        block = yaml.safe_dump(rows, sort_keys=False).rstrip("\n")
-        lines += [_ROWS_INTRO, "", fenced_block(block, "yaml")]
+        lines += [_ROWS_INTRO, "", _yaml_block(rows)]
     else:
         lines.append("None.")
     return "\n".join(lines) + "\n"
