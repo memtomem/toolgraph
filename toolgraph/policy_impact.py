@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import html
 import json
 import re
-import unicodedata
 from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,6 +16,9 @@ from toolgraph.graph.driver import acquire_readonly_session
 from toolgraph.graph.schema import MAX_CONTAINMENT_DEPTH, check_backend_schema_version
 from toolgraph.manifest.ingest import _validate_manifest
 from toolgraph.manifest.parser import governance_digest
+from toolgraph.markdown_display import display as _display
+from toolgraph.markdown_display import fenced_block
+from toolgraph.markdown_display import visible_controls as _visible_controls
 from toolgraph.models import Governance, revalidated
 from toolgraph.policy_bundle import tool_contract_digest
 from toolgraph.policy_impact_models import (
@@ -468,22 +469,6 @@ def check_policy_impact(report: ImpactReport) -> dict[str, Any]:
     return result
 
 
-def _visible_controls(text: str) -> str:
-    """Expose controls, format characters and separators for display only."""
-    return "".join(
-        json.dumps(char, ensure_ascii=True)[1:-1]
-        if unicodedata.category(char) in {"Cc", "Cf", "Zl", "Zp"}
-        else char
-        for char in text
-    )
-
-
-def _display(value):
-    """Escape untrusted identifiers for passive Markdown display only."""
-    text = _visible_controls(json.dumps(str(value), ensure_ascii=False)[1:-1])
-    return html.escape(re.sub(r"([\\`*_{}\[\]()#+.!|~-])", r"\\\1", text), quote=False)
-
-
 def impact_markdown(report: dict) -> str:
     lines = [
         "# Policy impact (advisory)",
@@ -523,9 +508,7 @@ def _json_block(value):
     """Keep JSON readable while preventing embedded text from closing its fence."""
     payload = json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2)
     payload = "\n".join(_visible_controls(line) for line in payload.split("\n"))
-    longest = max((len(run) for run in re.findall(r"`+", payload)), default=0)
-    fence = "`" * max(3, longest + 1)
-    return f"{fence}json\n{payload}\n{fence}"
+    return fenced_block(payload, "json")
 
 
 def check_markdown(result: dict) -> str:

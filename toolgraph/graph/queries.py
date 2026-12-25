@@ -743,6 +743,76 @@ def audit_coverage() -> dict[str, int]:
     return {name: counts.get(name, 0) for name in AUDIT_COVERAGE_KEYS}
 
 
+CATALOG_COUNT_KINDS = ("reads", "writes", "agents", "policies")
+
+
+def catalog() -> dict:
+    """What the crawls stored, and how much is authored on each exposed tool.
+
+    ``tools`` holds one row per tool key with a live EXPOSES edge and
+    ``resources`` one per URI with a live PROVIDES edge; drifted tools and
+    authored-only resources are left out. ``agents`` and ``policies`` count
+    the whole graph. Rows are sorted here, by code point, so both backends
+    answer alike.
+
+    Each per-tool count comes from its own branch, matching one edge type:
+    joining grants, effects and policies in one pattern would multiply them.
+    A key can have more than one exposing server (``a`` + ``:b`` and ``a:`` +
+    ``b`` join to the same key), so ``servers`` is a list.
+    """
+    counts_query = """
+        MATCH (t:Tool)-[:READS]->(r:Resource)
+        RETURN 'reads' AS kind, t.key AS tool_key, count(DISTINCT r) AS n
+        UNION ALL
+        MATCH (t:Tool)-[:WRITES]->(r:Resource)
+        RETURN 'writes' AS kind, t.key AS tool_key, count(DISTINCT r) AS n
+        UNION ALL
+        MATCH (a:Agent)-[:CAN_CALL]->(t:Tool)
+        RETURN 'agents' AS kind, t.key AS tool_key, count(DISTINCT a) AS n
+        UNION ALL
+        MATCH (t:Tool)-[:GOVERNED_BY]->(p:Policy)
+        RETURN 'policies' AS kind, t.key AS tool_key, count(DISTINCT p) AS n
+    """
+    with read_session() as s:
+        servers = [
+            dict(r)
+            for r in s.run("MATCH (s:MCPServer) RETURN s.name AS server, s.transport AS transport")
+        ]
+        tools = [
+            _with_lists(r, "servers")
+            for r in s.run(
+                """
+                MATCH (s:MCPServer)-[:EXPOSES]->(t:Tool)
+                RETURN t.key AS tool_key, collect(DISTINCT s.name) AS servers,
+                       t.read_only_hint AS read_only_hint,
+                       t.destructive_hint AS destructive_hint,
+                       t.idempotent_hint AS idempotent_hint,
+                       t.open_world_hint AS open_world_hint
+                """
+            )
+        ]
+        counts: dict[str, dict[str, int]] = {}
+        for r in s.run(counts_query):
+            counts.setdefault(r["tool_key"], {})[r["kind"]] = r["n"]
+        resources = [
+            _with_lists(r, "provided_by")
+            for r in s.run(
+                "MATCH (s:MCPServer)-[:PROVIDES]->(r:Resource) "
+                "RETURN r.uri AS resource, collect(DISTINCT s.name) AS provided_by"
+            )
+        ]
+    for tool in tools:
+        authored = counts.get(tool["tool_key"], {})
+        tool.update({kind: authored.get(kind, 0) for kind in CATALOG_COUNT_KINDS})
+    return {
+        "servers": sorted(servers, key=lambda row: row["server"]),
+        "tools": sorted(tools, key=lambda row: row["tool_key"]),
+        "resources": sorted(resources, key=lambda row: row["resource"]),
+        "agents": len(_agent_ids()),
+        "policies": audit_coverage()["policies"],
+    }
+
+
 # --- Negative-truth / drift queries -------------------------------------
 #
 # Audit views that surface what the graph DOESN'T say but probably should.
