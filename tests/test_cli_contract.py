@@ -23,10 +23,10 @@ import pytest
 import yaml
 from typer.testing import CliRunner
 
-from tests._helpers import CSV, flat_output, seed_basic, usage_error_text
+from tests._helpers import CSV, flat_output, load_crawl, seed_basic, usage_error_text
 from toolgraph import __version__, cli
 from toolgraph.cli import app
-from toolgraph.graph import driver, loader
+from toolgraph.graph import driver, loader, queries
 from toolgraph.manifest.ingest import governance_counts, ingest_governance
 from toolgraph.models import (
     AccessGrant,
@@ -35,6 +35,7 @@ from toolgraph.models import (
     ExpectedException,
     Governance,
     Policy,
+    Provenance,
     ResourceRecord,
     ToolRecord,
 )
@@ -208,6 +209,230 @@ def test_audit_report_fail_on_blocking(violating):
     result = runner.invoke(cli.app, ["audit-report", "--fail-on-blocking"])
     assert result.exit_code == 1
     assert json.loads(result.stdout)["status"] == "fail"
+
+
+# What the Markdown report says it evaluated (#156). Every expected string
+# and number below is written out by hand.
+
+EMPTY_GRAPH_MARKDOWN = """\
+# toolgraph audit report
+
+Status: **PASS** (no tool is granted to any agent)
+
+| Evaluated | Count |
+| --- | ---: |
+| agents | 0 |
+| tools granted to an agent | 0 |
+| exposed tools | 0 |
+| exposed tools with authored READS/WRITES | 0 |
+| policies | 0 |
+
+| Finding | Count | Blocking |
+| --- | ---: | --- |
+| `unsafe_violations` | 0 | no |
+| `authorized_but_governed` | 0 | no |
+| `drifted_tools` | 0 | no |
+| `unmapped_tools` | 0 | no |
+| `unbacked_edges` | 0 | no |
+| `orphan_policies` | 0 | no |
+| `destructive_unsafeguarded` | 0 | no |
+| `annotation_contradictions` | 0 | no |
+"""
+
+OUT_CSV = "file:///data/out.csv"
+BACKED = Provenance(evidence="tests/test_cli_contract.py")
+
+
+def _markdown_report() -> str:
+    result = CliRunner().invoke(cli.app, ["audit-report", "--format", "markdown"])
+    assert result.exit_code == 0
+    return result.stdout
+
+
+def test_audit_report_markdown_on_an_empty_graph(backend_graph):
+    assert _markdown_report() == EMPTY_GRAPH_MARKDOWN
+
+
+def test_audit_report_markdown_qualifies_a_pass_with_an_agent_but_no_grant(backend_graph):
+    """An agent exists, so a suffix keyed on the agent count would stay off."""
+    load_crawl("sample", ["read_file", "free_tool", "other_tool"])
+    ingest_governance(
+        Governance(
+            agents=["loner"],
+            data_access=[
+                DataAccess(tool="sample::read_file", resource=CSV, mode="READS", provenance=BACKED)
+            ],
+        )
+    )
+    out = _markdown_report()
+    assert "Status: **PASS** (no tool is granted to any agent)\n" in out
+    assert "| agents | 1 |\n" in out
+    assert "| tools granted to an agent | 0 |\n" in out
+    assert "| exposed tools | 3 |\n" in out
+    assert "| exposed tools with authored READS/WRITES | 1 |\n" in out
+    assert "| policies | 0 |\n" in out
+
+
+def test_audit_report_markdown_leaves_a_pass_with_a_grant_unqualified(backend_graph):
+    load_crawl("sample", ["read_file", "other_tool"])
+    ingest_governance(
+        Governance(
+            agents=["planner"],
+            grants=[AccessGrant(agent="planner", tool="sample::read_file")],
+            data_access=[
+                DataAccess(tool="sample::read_file", resource=CSV, mode="READS", provenance=BACKED)
+            ],
+        )
+    )
+    out = _markdown_report()
+    assert "Status: **PASS**\n\n| Evaluated | Count |\n" in out
+    assert "| tools granted to an agent | 1 |\n" in out
+
+
+def test_audit_report_markdown_leaves_a_warn_without_grants_unqualified(backend_graph):
+    """The unbacked READS row makes this WARN; the suffix belongs to PASS only."""
+    load_crawl("sample", ["read_file"])
+    ingest_governance(
+        Governance(data_access=[DataAccess(tool="sample::read_file", resource=CSV, mode="READS")])
+    )
+    out = _markdown_report()
+    assert "Status: **WARN**\n\n| Evaluated | Count |\n" in out
+    assert "| tools granted to an agent | 0 |\n" in out
+    assert "| `unbacked_edges` | 1 | no |\n" in out
+
+
+def test_audit_report_markdown_counts_tools_not_edges(backend_graph):
+    """Five different numbers, so a swapped or mis-defined row cannot pass.
+
+    t1 is granted to two agents and has two effects (counting edges gives 5
+    granted and 3 mapped). t5 is granted and t6 is mapped, and both have
+    drifted (granted-if-exposed gives 3, mapped-anywhere gives 3). t3 is
+    mapped by a WRITES alone and has no grant (READS-only gives 1). loner
+    has no grant.
+    """
+    load_crawl("sample", ["t1", "t2", "t3", "t4", "t5", "t6", "t7"])
+    ingest_governance(
+        Governance(
+            agents=["a1", "a2", "loner"],
+            policies=[Policy(id="pii-deny", effect="DENY")],
+            grants=[
+                AccessGrant(agent="a1", tool="sample::t1"),
+                AccessGrant(agent="a2", tool="sample::t1"),
+                AccessGrant(agent="a1", tool="sample::t2"),
+                AccessGrant(agent="a1", tool="sample::t4"),
+                AccessGrant(agent="a1", tool="sample::t5"),
+            ],
+            data_access=[
+                DataAccess(tool="sample::t1", resource=CSV, mode="READS"),
+                DataAccess(tool="sample::t1", resource=OUT_CSV, mode="WRITES"),
+                DataAccess(tool="sample::t3", resource=OUT_CSV, mode="WRITES"),
+                DataAccess(tool="sample::t6", resource=CSV, mode="READS"),
+            ],
+            governed_by={CSV: ["pii-deny"]},
+        )
+    )
+    load_crawl("sample", ["t1", "t2", "t3", "t4", "t7"])
+    out = _markdown_report()
+    assert "Status: **FAIL**\n\n| Evaluated | Count |\n" in out
+    assert (
+        "| Evaluated | Count |\n"
+        "| --- | ---: |\n"
+        "| agents | 3 |\n"
+        "| tools granted to an agent | 4 |\n"
+        "| exposed tools | 5 |\n"
+        "| exposed tools with authored READS/WRITES | 2 |\n"
+        "| policies | 1 |\n"
+        "\n"
+        "| Finding | Count | Blocking |\n"
+    ) in out
+
+
+def test_audit_report_markdown_after_the_server_is_retired(violating):
+    """Nothing is exposed, and the grants and their DENY path are still there."""
+    assert loader.retire_unlisted_servers(set())[0] == ["sample"]
+    out = _markdown_report()
+    assert "Status: **FAIL**\n\n| Evaluated | Count |\n" in out
+    assert "| agents | 2 |\n" in out
+    assert "| tools granted to an agent | 2 |\n" in out
+    assert "| exposed tools | 0 |\n" in out
+    assert "| exposed tools with authored READS/WRITES | 0 |\n" in out
+    assert "| policies | 1 |\n" in out
+    assert "| `unsafe_violations` | 1 | yes |\n" in out
+
+
+UNVERIFIED_HEAD = """\
+# toolgraph audit report
+
+Status: **PASS**
+
+Graph state was not verified for this read; evaluated counts are not shown.
+
+| Finding | Count | Blocking |
+"""
+
+
+def test_audit_report_markdown_hides_the_counts_when_every_bracket_fails(
+    backend_graph, monkeypatch
+):
+    seq = iter(queries.GraphState("test-instance", n) for n in range(20))
+    monkeypatch.setattr(queries, "graph_state", lambda: next(seq))
+    monkeypatch.setattr(queries, "_bracket_backoff", lambda _: None)
+    out = _markdown_report()
+    assert out.startswith(UNVERIFIED_HEAD)
+    assert "| Evaluated |" not in out
+    assert "| `unsafe_violations` | 0 | no |\n" in out
+
+
+def test_audit_report_markdown_hides_the_counts_under_a_reset_marker(backend_graph, monkeypatch):
+    """A marker left by an interrupted reset: nothing is changing, and the
+    read is still unverified."""
+    marked = queries.GraphState("test-instance", 1, reset_in_progress=True)
+    monkeypatch.setattr(queries, "graph_state", lambda: marked)
+    out = _markdown_report()
+    assert out.startswith(UNVERIFIED_HEAD)
+    assert "| Evaluated |" not in out
+
+
+def test_audit_report_markdown_reads_the_counts_again_on_a_retry(violating, monkeypatch):
+    """Findings and counts share the bracket: a discarded attempt discards both."""
+    seq = iter([2, 3, 3, 3])
+    monkeypatch.setattr(
+        queries, "graph_state", lambda: queries.GraphState("test-instance", next(seq))
+    )
+    monkeypatch.setattr(queries, "_bracket_backoff", lambda _: None)
+    calls = {"audit_report": 0, "audit_coverage": 0}
+    real_report, real_coverage = queries.audit_report, queries.audit_coverage
+
+    def counting_report(**kwargs):
+        calls["audit_report"] += 1
+        return real_report(**kwargs)
+
+    def counting_coverage():
+        calls["audit_coverage"] += 1
+        return real_coverage()
+
+    monkeypatch.setattr(queries, "audit_report", counting_report)
+    monkeypatch.setattr(queries, "audit_coverage", counting_coverage)
+    out = _markdown_report()
+    assert calls == {"audit_report": 2, "audit_coverage": 2}
+    assert "| tools granted to an agent | 2 |\n" in out
+    assert "not verified" not in out
+
+
+def test_audit_report_json_does_not_carry_the_counts(violating):
+    result = CliRunner().invoke(cli.app, ["audit-report"])
+    assert result.exit_code == 0
+    payload = json.loads(result.stdout)
+    assert set(payload) == {
+        "findings",
+        "graph_generation",
+        "graph_instance_id",
+        "graph_state",
+        "graph_state_verified",
+        "status",
+        "summary",
+    }
+    assert set(payload["summary"]) == {"agents", "counts", "blocking_findings", "include_grants"}
 
 
 # --- stdout purity (ADR-0003 §1) ----------------------------------------

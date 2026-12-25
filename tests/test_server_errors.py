@@ -9,6 +9,7 @@ import os
 import sys
 
 import pytest
+from mcp.server.context import ServerRequestContext
 from mcp.types import CallToolRequestParams, CallToolResult
 from neo4j.exceptions import (
     ClientError,
@@ -55,6 +56,20 @@ _TOOLS = [
 ]
 
 
+def _request_context() -> ServerRequestContext:
+    """The request context of a tools/call on a 2025-11-25 connection.
+
+    From mcp 2.4.0 the SDK reads the protocol version from it around the handler. There is no
+    session, so a tool that talked to its client would fail here.
+    """
+    return ServerRequestContext(
+        session=None,
+        lifespan_context={},
+        protocol_version="2025-11-25",
+        method="tools/call",
+    )
+
+
 async def _wire_call(name: str, arguments: dict) -> CallToolResult:
     """Drive the tool through the same handler the transport would call.
 
@@ -62,12 +77,13 @@ async def _wire_call(name: str, arguments: dict) -> CallToolResult:
     ToolError-to-``is_error`` conversion lives in the handler, so a test that
     called the tool directly would never see the envelope this file exists to
     pin. In mcp 2.x handlers are keyed by method name and take the request
-    context first; toolgraph's ``call_tool`` ignores that context, so a
-    placeholder is enough to reach the envelope.
+    context first.
     """
     entry = app.mcp._lowlevel_server.get_request_handler("tools/call")
     assert entry is not None, "the server registered no tools/call handler"
-    result = await entry.handler(None, CallToolRequestParams(name=name, arguments=arguments))
+    result = await entry.handler(
+        _request_context(), CallToolRequestParams(name=name, arguments=arguments)
+    )
     assert isinstance(result, CallToolResult)
     return result
 
@@ -972,7 +988,9 @@ async def test_an_invalid_return_value_stays_a_crash(caplog):
 
     handler = server._lowlevel_server.get_request_handler("tools/call").handler
     with caplog.at_level(logging.INFO, logger="mcp.server.mcpserver.server"):
-        result = await handler(None, CallToolRequestParams(name="names", arguments={}))
+        result = await handler(
+            _request_context(), CallToolRequestParams(name="names", arguments={})
+        )
 
     assert result.content[0].text == "Error executing tool names"
     [record] = caplog.records
