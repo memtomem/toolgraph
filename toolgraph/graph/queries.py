@@ -710,6 +710,39 @@ def audit_report(include_grants: bool = False) -> dict:
     }
 
 
+AUDIT_COVERAGE_KEYS = ("exposed_tools", "mapped_tools", "granted_tools", "policies")
+
+
+def audit_coverage() -> dict[str, int]:
+    """What stands behind an audit status, as counts.
+
+    ``exposed_tools`` have a live EXPOSES edge and ``mapped_tools`` are the
+    exposed ones with an authored READS/WRITES. ``granted_tools`` have a
+    CAN_CALL grant whether or not a server still exposes them: a retired
+    server keeps its governed tools, and the DENY checks still walk them.
+    Each counts tools, not edges.
+    """
+    query = """
+        MATCH (t:Tool)
+        WHERE EXISTS { MATCH (:MCPServer)-[:EXPOSES]->(t) }
+        RETURN 'exposed_tools' AS name, count(t) AS count
+        UNION ALL
+        MATCH (t:Tool)
+        WHERE EXISTS { MATCH (:MCPServer)-[:EXPOSES]->(t) }
+          AND EXISTS { MATCH (t)-[:READS|WRITES]->(:Resource) }
+        RETURN 'mapped_tools' AS name, count(t) AS count
+        UNION ALL
+        MATCH (t:Tool)
+        WHERE EXISTS { MATCH (:Agent)-[:CAN_CALL]->(t) }
+        RETURN 'granted_tools' AS name, count(t) AS count
+        UNION ALL
+        MATCH (p:Policy) RETURN 'policies' AS name, count(p) AS count
+    """
+    with read_session() as s:
+        counts = {r["name"]: r["count"] for r in s.run(query)}
+    return {name: counts.get(name, 0) for name in AUDIT_COVERAGE_KEYS}
+
+
 # --- Negative-truth / drift queries -------------------------------------
 #
 # Audit views that surface what the graph DOESN'T say but probably should.

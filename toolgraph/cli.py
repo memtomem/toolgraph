@@ -781,10 +781,36 @@ def annotation_contradictions() -> None:
 
 
 def _audit_report_markdown(report: dict) -> str:
-    lines = [
-        "# toolgraph audit report",
-        "",
-        f"Status: **{report['status'].upper()}**",
+    """Render ``report`` plus its ``coverage`` counts for a human reader.
+
+    The counts say what stood behind the status. They are shown only for a
+    verified read: an unverified one pairs findings and counts that may come
+    from two graph states.
+    """
+    coverage = report["coverage"]
+    status = f"Status: **{report['status'].upper()}**"
+    lines = ["# toolgraph audit report", ""]
+    if report["graph_state_verified"]:
+        if report["status"] == "pass" and coverage["granted_tools"] == 0:
+            status += " (no tool is granted to any agent)"
+        lines += [
+            status,
+            "",
+            "| Evaluated | Count |",
+            "| --- | ---: |",
+            f"| agents | {report['summary']['agents']} |",
+            f"| tools granted to an agent | {coverage['granted_tools']} |",
+            f"| exposed tools | {coverage['exposed_tools']} |",
+            f"| exposed tools with authored READS/WRITES | {coverage['mapped_tools']} |",
+            f"| policies | {coverage['policies']} |",
+        ]
+    else:
+        lines += [
+            status,
+            "",
+            "Graph state was not verified for this read; evaluated counts are not shown.",
+        ]
+    lines += [
         "",
         "| Finding | Count | Blocking |",
         "| --- | ---: | --- |",
@@ -829,10 +855,20 @@ def audit_report(
     ),
 ) -> None:
     """Whole-graph operational audit summary."""
-    report = queries.with_graph_state(lambda: queries.audit_report(include_grants=include_grants))
     if format is AuditReportFormat.markdown:
+        # The counts ride in the same bracket as the findings, so a verified
+        # result shows both from one graph state. JSON does not carry them.
+        report = queries.with_graph_state(
+            lambda: {
+                **queries.audit_report(include_grants=include_grants),
+                "coverage": queries.audit_coverage(),
+            }
+        )
         typer.echo(_audit_report_markdown(report), nl=False)
     else:
+        report = queries.with_graph_state(
+            lambda: queries.audit_report(include_grants=include_grants)
+        )
         typer.echo(json.dumps(report, indent=2))
     if fail_on_blocking and report["status"] == "fail":
         raise typer.Exit(code=1)
