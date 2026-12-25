@@ -43,5 +43,5 @@ jobs:
           SIGNATURES_PATH: signatures/v1/cla.json
           SIGNATURES_BRANCH: cla-signatures
           CLA_DOCUMENT_URL: https://github.com/memtomem/toolgraph/blob/main/CLA.md
-          CLA_ALLOWLIST: dependabot[bot],memtomem
+          CLA_ALLOWLIST: dependabot[bot],memtomem,pandas-studio
           CLA_SIGNATURE_TEXT: I have read the CLA Document and I hereby sign the CLA
