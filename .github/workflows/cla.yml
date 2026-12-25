@@ -7,10 +7,12 @@ on:
     types: [opened, reopened, synchronize]
 
 # Explicit permissions — repository default may be read-only.
+# `pull-requests: write` is for the CLA comments: with `pull-requests: read`,
+# posting one returned 403 here even though `issues: write` was granted.
 permissions:
   contents: write
   issues: write
-  pull-requests: read
+  pull-requests: write
 
 jobs:
   CLAAssistant:

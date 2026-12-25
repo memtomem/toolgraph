@@ -59,6 +59,7 @@ def _all_output(result) -> str:
             ["audit-report"],
             ("toolgraph.cli.queries.graph_state", "toolgraph.cli.queries.audit_report"),
         ),
+        (["worksheet"], ("toolgraph.cli.queries.graph_state",)),
         (["check-access", "planner", "sample::read_file"], ("toolgraph.cli.queries.check_access",)),
         (["unsafe-tools", "planner"], ("toolgraph.cli.queries.agent_exists",)),
         (

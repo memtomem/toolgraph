@@ -19,6 +19,27 @@ All notable changes to Toolgraph are documented here.
   suffix. The JSON output, the `status` values, the MCP `audit_report` tool
   and the exit codes are unchanged.
 
+### Added
+
+- `toolgraph worksheet` prints, as Markdown, what the crawls stored and what
+  is authored on it (#157): each server with the transport of its last crawl
+  and whether that transport starts a local process, each exposed tool with its
+  annotation hints (the server's self-claims) and its counts of authored
+  READS, WRITES, granted agents and directly bound policies, the resources
+  servers provide, and for every exposed tool with no READS/WRITES a
+  `data_access` row with `resource` and `mode` left null, which
+  `ingest-manifest` refuses until both are set. The command only reads the
+  graph, and it is CLI only. Tables escape the names they
+  show, and the YAML blocks for resources and rows quote every identifier,
+  so a value copied with its quotes reads back exactly. No
+  credential rule withholds a server name or tool key, so the note in
+  `SECURITY.md` applies: do not put credentials in them. A `scheme://`
+  resource URI with userinfo, a query or a fragment, or one Toolgraph cannot
+  display whole, is counted and not shown; that is a display rule, not a
+  secret filter. Tool descriptions, input schemas and endpoints are not
+  printed, and a server that has not been crawled does not
+  appear.
+
 ## 0.5.0 - 2026-12-13
 
 Seventh alpha. Read **Upgrading from 0.4.1** below before installing: an

@@ -367,6 +367,7 @@ _READ_COMMANDS = [
     ["destructive-unsafeguarded"],
     ["annotation-contradictions"],
     ["audit-report"],
+    ["worksheet"],
     ["rank-features", "a", "s::t"],
     ["eligible-tools", "a", "s::t"],
     ["selection-explain", "a", "s::t"],
