@@ -232,6 +232,10 @@ uv run toolgraph annotation-contradictions          # authored WRITES vs readOnl
 uv run toolgraph audit-report                       # whole-graph operational audit summary
 uv run toolgraph audit-report --format markdown     # human-readable audit report
 
+# authoring aid — what the crawls stored and what is authored on it
+uv run toolgraph worksheet                          # Markdown: servers, tools + hints, resources,
+                                                    # and a data_access row per exposed tool with no READS/WRITES
+
 # selector surface (ADR-0005) — batch, deterministic, no relevance scoring
 uv run toolgraph rank-features public-bot \
   filesystem::read_file filesystem::list_directory filesystem::write_file
@@ -446,6 +450,7 @@ to stderr) and exit 0 by default — gating is opt-in.
 | `check-access --fail-on-deny` | 1 on `DENY` with `all_authorized: false` · 2 on `AGENT_NOT_FOUND` / `TOOL_NOT_FOUND` / `AMBIGUOUS_TOOL` · 0 otherwise (`ALLOW`, `NOT_GRANTED`, authorized-only `DENY`) |
 | `unsafe-tools --fail-on-violation` | 1 when any `violation` row remains in the printed output (with or without `--all`) |
 | `audit-report --fail-on-blocking` | 1 when `status` is `fail` (unsafe violations or drifted governed tools) |
+| `worksheet` | 0, also on a graph with nothing crawled · 1 with one `ERROR:` line when the graph state kept changing across the read's retries or a reset is in progress |
 | `preflight` | 0 for advisory allow, warn, and unresolved identity · 1 when the artifact cannot be built or written |
 | `control-preflight` | 0 including advisory warnings · 1 on an invalid plan or an I/O failure |
 | `policy impact` | 0 after printing or writing the report, including for an unknown `--agent` (its comparisons are reported as unresolved) · 1 on an unreadable or invalid manifest, an `--output` that names the manifest, unresolved graph state, or I/O failure · 2 on an unknown `--profile` |
@@ -860,7 +865,7 @@ unknown profile or more than 4096 candidates is a tool error carrying the
 message over MCP and a usage error (exit 2) on the CLI.
 
 The other commands have no MCP tool: `example init`, `init`, `init-schema`,
-`check`, `doctor`, `crawl`, `ingest-manifest`, `reset`, `serve`, `preflight`,
+`check`, `doctor`, `crawl`, `ingest-manifest`, `reset`, `serve`, `worksheet`, `preflight`,
 `control-preflight`, `policy impact` / `check` / `compile` / `review-plan` /
 `propose`, and `review-candidates list` / `annotate`.
 
@@ -913,6 +918,7 @@ toolgraph/
   policy_bundle.py      policy bundle compiler
   policy_review.py      accepted trace evidence -> policy review plan
   policy_propose.py     grant proposals from observed gateway usage
+  worksheet.py          authoring worksheet over the crawled catalog
   review_candidates.py  Tracegraph review-candidate intake and annotations
   artifacts.py          canonical JSON, private atomic writes, digests
   artifact_safety.py    evidence scrubbing and artifact identity checks

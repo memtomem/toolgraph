@@ -75,6 +75,7 @@ from toolgraph.review_candidates import (
     normalize_note,
     normalize_reviewer,
 )
+from toolgraph.worksheet import build_worksheet, worksheet_markdown
 
 
 class AuditReportFormat(StrEnum):
@@ -872,6 +873,27 @@ def audit_report(
         typer.echo(json.dumps(report, indent=2))
     if fail_on_blocking and report["status"] == "fail":
         raise typer.Exit(code=1)
+
+
+@app.command("worksheet")
+@_reports_backend_outage
+def worksheet() -> None:
+    """Crawled servers, tools and resources with the authored coverage on them, as Markdown.
+
+    For writing governance.yaml: every exposed tool with its annotation hints
+    (the server's self-claims, ADR-0006) and how much is authored on it, and
+    a `data_access` row to fill in for each tool with no READS/WRITES yet.
+    No credential rule withholds a server name or tool key. Tables escape what
+    they show; the YAML blocks hold exact values. A resource URI prints whole
+    or is only counted: a `scheme://` URI with userinfo, a query or a fragment
+    is not shown. That is a display rule, not a secret filter.
+    """
+    try:
+        document = worksheet_markdown(build_worksheet())
+    except queries.GraphStateChurnError as exc:
+        # A reset in progress, or churn on every retry: one line, no worksheet.
+        _fail(exc)
+    typer.echo(document, nl=False)
 
 
 _PROFILE_HELP = "Named selector profile: strict (production default) / review / explore."
