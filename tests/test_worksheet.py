@@ -37,13 +37,13 @@ HEAD = [
     "# toolgraph governance worksheet",
     "",
     "Crawled facts and the authored coverage on them. Tables escape the names they show: "
-    "copy tool keys and resource URIs from the YAML blocks.",
+    "copy a resource URI or an unmapped tool key from the YAML blocks, quotes included.",
     "",
     "| Scope | Count |",
     "| --- | ---: |",
 ]
 SERVERS_HEAD = [
-    "| Server | Transport at last crawl | That crawl started a local process "
+    "| Server | Transport at last crawl | That transport starts a local process "
     "| Exposed tools | Provided resources |",
     "| --- | --- | --- | ---: | ---: |",
 ]
@@ -54,8 +54,9 @@ TOOLS_HEAD = [
 ]
 ROWS_INTRO = (
     "One row per tool, in the shape of a `data_access` entry. `resource` and `mode` are "
-    "null, and `ingest-manifest` refuses a row until both are set. A manifest that ingests "
-    "replaces all authored governance, so add completed rows to your whole `governance.yaml`."
+    "null, and `ingest-manifest` refuses a row until both are set, and "
+    "a credential-shaped tool key even then. A manifest that ingests replaces all "
+    "authored governance, so add completed rows to your whole `governance.yaml`."
 )
 NOT_SHOWN = (
     " resource(s) not shown: the URI holds userinfo, a query or a fragment, "
@@ -88,9 +89,9 @@ UNGOVERNED_QUICKSTART = "\n".join(
         "## Resources a server provides",
         "",
         "```yaml",
-        "- resource: file:///demo/notes",
+        '- resource: "file:///demo/notes"',
         "  provided_by:",
-        "  - policy-gateway",
+        '  - "policy-gateway"',
         "```",
         "",
         "## Exposed tools with no authored READS/WRITES",
@@ -98,10 +99,10 @@ UNGOVERNED_QUICKSTART = "\n".join(
         ROWS_INTRO,
         "",
         "```yaml",
-        "- tool: policy-gateway::publish_note",
+        '- tool: "policy-gateway::publish_note"',
         "  resource: null",
         "  mode: null",
-        "- tool: policy-gateway::read_note",
+        '- tool: "policy-gateway::read_note"',
         "  resource: null",
         "  mode: null",
         "```",
@@ -173,13 +174,13 @@ SEED = "\n".join(
         "## Resources a server provides",
         "",
         "```yaml",
-        "- resource: file:///alpha/b",
+        '- resource: "file:///alpha/b"',
         "  provided_by:",
-        "  - alpha",
-        "- resource: file:///shared/a",
+        '  - "alpha"',
+        '- resource: "file:///shared/a"',
         "  provided_by:",
-        "  - alpha",
-        "  - beta",
+        '  - "alpha"',
+        '  - "beta"',
         "```",
         "",
         "1" + NOT_SHOWN,
@@ -189,10 +190,10 @@ SEED = "\n".join(
         ROWS_INTRO,
         "",
         "```yaml",
-        "- tool: alpha::t3",
+        '- tool: "alpha::t3"',
         "  resource: null",
         "  mode: null",
-        "- tool: beta::u1",
+        '- tool: "beta::u1"',
         "  resource: null",
         "  mode: null",
         "```",
@@ -392,9 +393,9 @@ def test_governed_quickstart_graph_counts_what_the_manifest_authored(backend_gra
     # provides; it is governance, not catalog.
     assert _section(out, "Resources a server provides") == [
         "```yaml",
-        "- resource: file:///demo/notes",
+        '- resource: "file:///demo/notes"',
         "  provided_by:",
-        "  - policy-gateway",
+        '  - "policy-gateway"',
         "```",
     ]
     assert "file:///demo/drafts" not in out
@@ -495,7 +496,7 @@ def test_a_hint_changes_its_cell_and_nothing_in_the_yaml_block(hints, cell, tmp_
     out = worksheet_markdown(_catalog(tools=[_tool("s::t", **hints)]))
     assert _section(out, "Exposed tools") == [*TOOLS_HEAD, f"| s::t | {cell} | 0 | 0 | 0 | 0 |"]
     assert _rows(out, tmp_path) == _null_rows("s::t")
-    assert _payload(out) == "- tool: s::t\n  resource: null\n  mode: null"
+    assert _payload(out) == '- tool: "s::t"\n  resource: null\n  mode: null'
 
 
 def test_each_state_of_a_hint_survives_the_graph(backend_graph, tmp_path):
@@ -619,7 +620,7 @@ def test_hostile_values_stay_inside_their_cells(tmp_path):
             "## Resources a server provides",
             "",
             "```yaml",
-            "- resource: file:///x|<i>`",
+            '- resource: "file:///x|<i>`"',
             "  provided_by:",
             '  - "evil|<b>' + BS + 'u202Ex"',
             "```",
@@ -656,21 +657,45 @@ def test_resources_and_providers_read_back_exactly():
     assert "| resources a server provides | 3 |" in out.split("\n")
 
 
-def test_a_resource_copied_from_the_block_is_the_crawled_one(backend_graph, tmp_path):
-    """The table escaper would write `draft\\_v1`, which ingest accepts as a
-    different resource (`draft/_v1`)."""
-    uri = "file:///demo/draft_v1.txt"
+def _printed(document: str, field: str) -> list[str]:
+    """The text after ``field:`` as printed, quotes and escapes included."""
+    return re.findall(rf"^- {field}: (.+)$", document, flags=re.M)
+
+
+@pytest.mark.parametrize("style", ["block", "flow"])
+def test_identifiers_pasted_as_printed_name_what_was_crawled(backend_graph, tmp_path, style):
+    """The text itself is pasted, not a decoded value. Unquoted, a name ending
+    in ``,provenance`` loses that ending in a ``{...}`` row without an error."""
+    uris = [
+        "file:///a",
+        "file:///a,provenance",
+        "file:///demo/draft_v1.txt",
+        "urn:test" + BS + "x41",
+    ]
     loader.load_crawl_result(
         CrawlResult(
-            server_name="s", tools=[ToolRecord(name="t")], resources=[ResourceRecord(uri=uri)]
+            server_name="s",
+            tools=[ToolRecord(name=name) for name in ("t", "t,provenance", "w " * 60 + "w")],
+            resources=[ResourceRecord(uri=uri) for uri in uris],
         )
     )
-    copied = _resources(_run())[0]["resource"]
-    path = _manifest(tmp_path, f"- tool: s::t\n  resource: {copied}\n  mode: READS")
+    stored = [row["resource"] for row in queries.catalog()["resources"]]
+    assert len(stored) == 4
+    out = _run()
+    template = {
+        "block": "- tool: {}\n  resource: {}\n  mode: READS",
+        "flow": "- {{tool: {}, resource: {}, mode: READS}}",
+    }[style]
+    tools, resources = _printed(out, "tool"), _printed(out, "resource")
+    assert (len(tools), len(resources)) == (3, 4)
+    path = _manifest(
+        tmp_path, "\n".join(template.format(tool, uri) for tool in tools for uri in resources)
+    )
     result = CliRunner().invoke(cli.app, ["ingest-manifest", "--governance", str(path)])
     assert result.exit_code == 0, result.output
-    assert _effects() == [("s::t", "READS", uri)]
-    assert loader.graph_counts()["resource"] == 1
+    keys = ("s::t", "s::t,provenance", "s::" + "w " * 60 + "w")
+    assert _effects() == sorted((key, "READS", uri) for key in keys for uri in stored)
+    assert loader.graph_counts()["resource"] == 4
 
 
 def test_names_and_keys_print_as_stored_with_no_credential_rule(backend_graph, tmp_path):
@@ -685,6 +710,11 @@ def test_names_and_keys_print_as_stored_with_no_credential_rule(backend_graph, t
         "| https://u:QXZQ::urn:x@host | none | 0 | 0 | 0 | 0 |"
     ]
     assert _rows(out, tmp_path) == _null_rows("https://u:QXZQ::urn:x@host")
+    completed = _payload(out).replace("resource: null", "resource: file:///r")
+    path = _manifest(tmp_path, completed.replace("mode: null", "mode: READS"))
+    result = CliRunner().invoke(cli.app, ["ingest-manifest", "--governance", str(path)])
+    assert _refused_fields(result) == [("0", "tool")]
+    assert "QXZQ" not in result.output
 
 
 @pytest.mark.parametrize(
@@ -806,12 +836,12 @@ def test_a_resource_prints_whole_or_is_counted(backend_graph):
     out = _run()
     assert _section(out, "Resources a server provides") == [
         "```yaml",
-        "- resource: file:///demo/notes",
+        '- resource: "file:///demo/notes"',
         "  provided_by:",
-        "  - s",
-        "- resource: mailto:someone@example.com",
+        '  - "s"',
+        '- resource: "mailto:someone@example.com"',
         "  provided_by:",
-        "  - s",
+        '  - "s"',
         "```",
         "",
         "2" + NOT_SHOWN,
@@ -839,9 +869,9 @@ def test_the_resource_rule_is_a_display_rule_not_a_secret_filter(uri):
     out = worksheet_markdown(_catalog(resources=[{"resource": uri, "provided_by": ["s"]}]))
     assert _section(out, "Resources a server provides") == [
         "```yaml",
-        f"- resource: {uri}",
+        f'- resource: "{uri}"',
         "  provided_by:",
-        "  - s",
+        '  - "s"',
         "```",
     ]
 
@@ -990,12 +1020,12 @@ def test_a_read_the_graph_changed_under_is_thrown_away_whole(monkeypatch):
     ]
     assert _section(out, "Resources a server provides") == [
         "```yaml",
-        "- resource: file:///second",
+        '- resource: "file:///second"',
         "  provided_by:",
-        "  - second",
+        '  - "second"',
         "```",
     ]
-    assert _payload(out) == "- tool: second::t\n  resource: null\n  mode: null"
+    assert _payload(out) == '- tool: "second::t"\n  resource: null\n  mode: null'
     assert "| agents (whole graph) | 2 |" in out.split("\n")
     assert "| policies (whole graph) | 2 |" in out.split("\n")
     assert "first" not in out and "7" not in out

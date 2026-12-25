@@ -30,8 +30,9 @@ _RESOURCES_NOT_SHOWN = (
 )
 _ROWS_INTRO = (
     "One row per tool, in the shape of a `data_access` entry. `resource` and `mode` are "
-    "null, and `ingest-manifest` refuses a row until both are set. A manifest that ingests "
-    "replaces all authored governance, so add completed rows to your whole `governance.yaml`."
+    "null, and `ingest-manifest` refuses a row until both are set, and "
+    "a credential-shaped tool key even then. A manifest that ingests replaces all "
+    "authored governance, so add completed rows to your whole `governance.yaml`."
 )
 
 
@@ -56,11 +57,27 @@ def _prints_whole(uri: str) -> bool:
     return display_resource(uri) == uri
 
 
+class _Identifier(str):
+    """A graph string the YAML blocks always print in double quotes."""
+
+
+class _Dumper(yaml.SafeDumper):
+    pass
+
+
+_Dumper.add_representer(
+    _Identifier,
+    lambda dumper, value: dumper.represent_scalar("tag:yaml.org,2002:str", str(value), style='"'),
+)
+
+
 def _yaml_block(rows: list[dict]) -> str:
-    # The copy source for identifiers. The dumper's own escaping is what makes
-    # a value read back exactly, so nothing rewrites the dumped text. A table
-    # cell cannot be one: `draft\_v1` in a manifest names another resource.
-    return fenced_block(yaml.safe_dump(rows, sort_keys=False).rstrip("\n"), "yaml")
+    # The copy source for identifiers. Always quoted, and on one line: a plain
+    # `file:///a,provenance` pasted into a `{...}` row reads as `file:///a`
+    # and an empty provenance. The dumper's own escaping is what makes a value
+    # read back exactly, so nothing rewrites the dumped text.
+    text = yaml.dump(rows, Dumper=_Dumper, sort_keys=False, width=float("inf"))
+    return fenced_block(text.rstrip("\n"), "yaml")
 
 
 def _table(head: list[str], rows: list[str]) -> list[str]:
@@ -77,7 +94,7 @@ def worksheet_markdown(worksheet: dict) -> str:
         "# toolgraph governance worksheet",
         "",
         "Crawled facts and the authored coverage on them. Tables escape the names they show: "
-        "copy tool keys and resource URIs from the YAML blocks.",
+        "copy a resource URI or an unmapped tool key from the YAML blocks, quotes included.",
         "",
         "| Scope | Count |",
         "| --- | ---: |",
@@ -93,7 +110,7 @@ def worksheet_markdown(worksheet: dict) -> str:
         "",
         *_table(
             [
-                "| Server | Transport at last crawl | That crawl started a local process "
+                "| Server | Transport at last crawl | That transport starts a local process "
                 "| Exposed tools | Provided resources |",
                 "| --- | --- | --- | ---: | ---: |",
             ],
@@ -126,7 +143,15 @@ def worksheet_markdown(worksheet: dict) -> str:
     ]
     if shown:
         lines.append(
-            _yaml_block([{key: r[key] for key in ("resource", "provided_by")} for r in shown])
+            _yaml_block(
+                [
+                    {
+                        "resource": _Identifier(r["resource"]),
+                        "provided_by": [_Identifier(name) for name in r["provided_by"]],
+                    }
+                    for r in shown
+                ]
+            )
         )
     elif not resources:
         lines.append("None.")
@@ -136,7 +161,9 @@ def worksheet_markdown(worksheet: dict) -> str:
         lines.append(_RESOURCES_NOT_SHOWN.format(count=len(resources) - len(shown)))
     lines += ["", "## Exposed tools with no authored READS/WRITES", ""]
     if unmapped:
-        rows = [{"tool": t["tool_key"], "resource": None, "mode": None} for t in unmapped]
+        rows = [
+            {"tool": _Identifier(t["tool_key"]), "resource": None, "mode": None} for t in unmapped
+        ]
         lines += [_ROWS_INTRO, "", _yaml_block(rows)]
     else:
         lines.append("None.")
