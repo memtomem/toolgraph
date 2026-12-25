@@ -2,6 +2,23 @@
 
 All notable changes to Toolgraph are documented here.
 
+## Unreleased
+
+### Changed
+
+- `audit-report --format markdown` says what stood behind the status (#156).
+  On a verified read, a table under the status line counts agents, tools
+  granted to an agent, exposed tools, exposed tools with authored
+  READS/WRITES, and policies, and a `PASS` on a graph where no tool is
+  granted to any agent is printed as
+  `Status: **PASS** (no tool is granted to any agent)`: with no grant, the
+  report's DENY checks have no path to follow and `unmapped_tools` has
+  nothing to count, so on 0.5.0 a crawled graph with no governance could
+  print a bare `PASS`. When the graph state could not be verified for the
+  read, one line says so in place of the table, and the headline carries no
+  suffix. The JSON output, the `status` values, the MCP `audit_report` tool
+  and the exit codes are unchanged.
+
 ## 0.5.0 - 2026-12-13
 
 Seventh alpha. Read **Upgrading from 0.4.1** below before installing: an
