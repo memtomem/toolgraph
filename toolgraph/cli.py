@@ -184,7 +184,17 @@ def _fail(exc: BaseException, model: type[BaseModel] | None = None) -> NoReturn:
     """Report *exc* on stderr with credentials scrubbed, and exit 1.
 
     Pass ``model`` only when *exc* comes from validating that model.
+
+    A backend outage is printed on one line: the Neo4j driver writes one line
+    per address it tried. Other errors keep their line breaks, since some are
+    multi-line guidance (``policy propose`` without an envelope).
     """
+    if isinstance(exc, driver.BackendUnavailableError):
+        lines = (line.strip() for line in redact_text(exc).splitlines())
+        folded = " ".join(line for line in lines if line)
+        typer.echo(f"ERROR: backend unavailable: {folded}", err=True)
+        # Not chained: the driver's own text can carry the connection URI.
+        raise typer.Exit(code=1) from None
     typer.echo(f"ERROR: {describe_error(exc, model)}", err=True)
     raise typer.Exit(code=1) from exc
 
@@ -203,11 +213,12 @@ def _reports_backend_outage(fn):
     def wrapper(*args, **kwargs):
         try:
             return fn(*args, **kwargs)
-        except (config.RuntimeConfigurationError, driver.BackendConfigurationError) as exc:
+        except (
+            config.RuntimeConfigurationError,
+            driver.BackendConfigurationError,
+            driver.BackendUnavailableError,
+        ) as exc:
             _fail(exc)
-        except driver.BackendUnavailableError as exc:
-            typer.echo(f"ERROR: backend unavailable: {redact_text(exc)}", err=True)
-            raise typer.Exit(code=1) from None
 
     return wrapper
 

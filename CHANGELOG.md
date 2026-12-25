@@ -40,6 +40,17 @@ All notable changes to Toolgraph are documented here.
   printed, and a server that has not been crawled does not
   appear.
 
+### Fixed
+
+- A graph command that cannot reach the backend prints one `ERROR:` line, as the
+  README's exit-code table says (#324). The Neo4j driver's connection error
+  has one line for each address it tried, and the CLI printed them all; they
+  are now joined with spaces. `preflight`, `control-preflight`,
+  `policy impact`, `policy check`, `policy compile` and `policy review-plan`
+  also start that line with `ERROR: backend unavailable:`, like the other graph
+  commands. Exit codes are unchanged. With a `neo4j://` URI, a log line from
+  the driver can still precede the `ERROR:` line (#328).
+
 ## 0.5.0 - 2026-12-13
 
 Seventh alpha. Read **Upgrading from 0.4.1** below before installing: an
