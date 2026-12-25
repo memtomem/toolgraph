@@ -251,6 +251,13 @@ READS/WRITES, so `strict` rejects it as `UNMAPPED`; `--profile review` lets it
 through. The strict bundle compiled for `public-bot` therefore marks every
 crawled tool rejected: most have no grant at all.
 
+On a verified read, `audit-report --format markdown` adds a table of what
+stood behind the status: agents, tools granted to an agent, exposed tools,
+exposed tools with authored READS/WRITES, and policies. Where no tool is
+granted to any agent, the DENY checks have no grant to follow, so a `PASS`
+there is printed as `PASS (no tool is granted to any agent)`; the JSON
+`status` is still `pass`.
+
 `policy compile` evaluates every currently exposed qualified tool, fingerprints
 the crawled tool contract, and writes canonical JSON with private permissions
 and atomic replacement. Each tool appears exactly once in the bundle; a
