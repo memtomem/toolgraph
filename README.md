@@ -274,22 +274,14 @@ bundle, chooses review or strict behavior, and records the enforcement action
 that predates the governance-digest field.
 
 The bundle schema allows no colon inside a server or tool name, and no empty
-name. When an exposed tool has such a name, `policy compile` exits 1 with an
-`ERROR:` line that lists the keys (URIs in them are redacted) and leaves the
-previous bundle in place. To compile again:
-
-1. Rename the server with a `name:` in `servers.yaml` that is not used yet, have
-   the server rename the tool (Toolgraph cannot), or remove the server from
-   `servers.yaml`.
-2. Run `crawl` with every server succeeding and without `--no-prune`.
-3. Remove the manifest entries that name the old key, or the tool by bare name,
-   and write new ones with full keys for tools a server exposes now. For a key
-   that contains `:::`, first read the upgrade steps for #325 in
-   `CHANGELOG.md`: it can stand for two different tools.
-4. Run `ingest-manifest` and check the decisions with `check-access`.
-
-If a gateway maps server names, such as memtomem-stm's `server_name_map`,
-change the mapping to the new name too.
+name. When an exposed tool has such a name, `policy compile` exits 1 and leaves
+the previous bundle in place; the `ERROR:` line lists the keys, subject to the
+usual redaction. Every such name has to change, or its server has to leave
+`servers.yaml`. `name:` there renames a server; only the server itself can
+rename a tool. The graph treats a renamed tool as a different tool, and no grant
+or policy moves with it: review the manifest for the old and the new name, and
+check the decisions with `check-access` before you compile. A key that contains
+`:::` can stand for two tools; see the #325 upgrade steps in `CHANGELOG.md`.
 
 ### Artifact workflows
 
