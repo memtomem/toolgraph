@@ -17,6 +17,7 @@ import yaml
 from typer.testing import CliRunner
 
 import toolgraph
+from tests._helpers import seed_merged_colon_key
 from toolgraph import cli
 from toolgraph.crawler.client import crawl_server
 from toolgraph.graph import driver, loader, queries
@@ -417,12 +418,10 @@ def test_empty_graph_is_this_document(backend_graph):
     assert _run() == EMPTY_GRAPH
 
 
-@pytest.mark.parametrize("order", [("a", ":b", "a:", "b"), ("a:", "b", "a", ":b")])
-def test_a_key_two_servers_expose_is_one_tool(backend_graph, order, tmp_path):
-    """``a`` + ``:b`` and ``a:`` + ``b`` join to the same key, and the loader
-    merges them into one Tool node with two EXPOSES edges."""
-    for server, tool in (order[:2], order[2:]):
-        loader.load_crawl_result(CrawlResult(server_name=server, tools=[ToolRecord(name=tool)]))
+@pytest.mark.parametrize("last", ["a", "a:"])
+def test_a_key_two_servers_expose_is_one_tool(backend_graph, last, tmp_path):
+    """A graph from 0.5.0 can hold one Tool node with two EXPOSES edges (#325)."""
+    seed_merged_colon_key(last)
     out = _run()
     assert _section(out, "Servers") == [
         *SERVERS_HEAD,

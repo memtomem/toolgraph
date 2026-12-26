@@ -757,8 +757,9 @@ def catalog() -> dict:
 
     Each per-tool count comes from its own branch, matching one edge type:
     joining grants, effects and policies in one pattern would multiply them.
-    A key can have more than one exposing server (``a`` + ``:b`` and ``a:`` +
-    ``b`` join to the same key), so ``servers`` is a list.
+    ``servers`` is a list because a graph stored by 0.5.0 or earlier can hold a
+    key two servers expose: ``a`` + ``:b`` and ``a:`` + ``b`` joined to the same
+    one before a server name ending in ``:`` was refused.
     """
     counts_query = """
         MATCH (t:Tool)-[:READS]->(r:Resource)

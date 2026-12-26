@@ -111,11 +111,14 @@ def tool_key(server_name: str, tool_name: str) -> str:
 
     Components must not contain the delimiter: (server="a", tool="b::c") and
     (server="a::b", tool="c") would otherwise collapse onto one key and MERGE
-    the same node. Model validation enforces this at the crawl boundary; this
-    check covers programmatic callers.
+    the same node. So would (server="a", tool=":b") and (server="a:",
+    tool="b"), so a server name must not end with ":" either. Model validation
+    enforces this at the crawl boundary; this check covers programmatic callers.
     """
     if "::" in server_name or "::" in tool_name:
         raise ValueError("server and tool names must not contain '::' (the tool-key delimiter)")
+    if server_name.endswith(":"):
+        raise ValueError("server name must not end with ':' (it runs into the tool-key delimiter)")
     return f"{server_name}::{tool_name}"
 
 

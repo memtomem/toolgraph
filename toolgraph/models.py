@@ -29,6 +29,19 @@ def _no_key_delimiter(kind: str, value: str) -> str:
     return value
 
 
+def _key_safe_server_name(value: str) -> str:
+    # The first "::" in a key must be the delimiter. A server name ending in
+    # ":" moves it: ("a:", "b") and ("a", ":b") both join to "a:::b". Refusing
+    # the server side is enough, and ``name:`` in servers.yaml can replace a
+    # server's name while nothing there renames a tool.
+    _no_key_delimiter("server name", value)
+    if value.endswith(":"):
+        raise ValueFreeError(
+            "server name must not end with ':' (it runs into the tool-key delimiter)"
+        )
+    return value
+
+
 def refuse_credential_identity(kind: str, value: str) -> str:
     # Identities are stored and printed as given, so a credential in one would
     # reach every query and artifact that names it. The message names the
@@ -76,7 +89,7 @@ class ServerSpec(StrictInputModel):
     def _name_is_key_safe(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        return refuse_credential_identity("server name", _no_key_delimiter("server name", value))
+        return refuse_credential_identity("server name", _key_safe_server_name(value))
 
     # stdio
     command: str | None = None
@@ -169,7 +182,7 @@ class CrawlResult(BaseModel):
     @field_validator("server_name")
     @classmethod
     def _server_name_is_key_safe(cls, value: str) -> str:
-        return refuse_credential_identity("server name", _no_key_delimiter("server name", value))
+        return refuse_credential_identity("server name", _key_safe_server_name(value))
 
     transport: Transport = "stdio"
     endpoint: str | None = None  # command line or url, for provenance

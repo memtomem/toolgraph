@@ -46,6 +46,25 @@ def usage_error_text(usage: str, message: str) -> str:
     return f"Usage: root {usage} Try '{program} --help' for help. Error {message}"
 
 
+def seed_merged_colon_key(last: str) -> None:
+    """The graph 0.5.0 left after crawling ``a`` + ``:b`` and ``a:`` + ``b``.
+
+    One Tool node ``a:::b`` with two EXPOSES edges; its name and server are
+    those of the server crawled *last*. ``a:`` is refused now, so its half is
+    written in Cypher.
+    """
+    assert last in ("a", "a:")
+    loader.load_crawl_result(CrawlResult(server_name="a", tools=[ToolRecord(name=":b")]))
+    with driver.session() as s:
+        s.run(
+            "MATCH (t:Tool {key:'a:::b'}) "
+            "MERGE (s:MCPServer {name:'a:'}) SET s.transport='stdio' "
+            "MERGE (s)-[e:EXPOSES]->(t) SET e.source='crawled', e.confidence='high'"
+        )
+        if last == "a:":
+            s.run("MATCH (t:Tool {key:'a:::b'}) SET t.name='b', t.server='a:'")
+
+
 NEO4J_EXPECT_VERSION_ENV = "TOOLGRAPH_TEST_NEO4J_EXPECT_VERSION"
 
 
