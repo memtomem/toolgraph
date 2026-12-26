@@ -438,6 +438,49 @@ def test_no_last_resort_handler_is_not_an_error(monkeypatch):
     assert isinstance(result.exception, SystemExit)
 
 
+@pytest.mark.parametrize("already_redacting", [False, True])
+def test_last_resort_drops_only_the_routing_record(monkeypatch, already_redacting):
+    """Dropped: the Neo4j driver's exact record (#328). The near matches are printed."""
+    routing = "Unable to retrieve routing information"
+    retry = "Transaction failed and will be retried in 1s (ServiceUnavailable('%s'))"
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    if already_redacting:
+        log_safety.install(handler)
+    monkeypatch.setattr(logging, "lastResort", handler)
+    log_safety.install_on_last_resort()
+    log_safety.install_on_last_resort()
+    # Outside the logging hierarchy: no parent and no handlers, so the records
+    # reach the last-resort handler and not pytest's root handlers.
+    pool = logging.Logger("neo4j.pool")
+
+    pool.error(routing)
+    assert stream.getvalue() == ""
+
+    pool.error("another pool failure")
+    pool.error("%s", routing)
+    pool.error(routing, exc_info=ValueError("cause"))
+    pool.error(routing + " (detail)")
+    logging.Logger("neo4j.pool.child").error(routing)
+    logging.Logger("neo4j.session").warning(retry, routing)
+    assert stream.getvalue().splitlines() == [
+        "another pool failure",
+        routing,
+        routing,
+        "ValueError: cause",
+        routing + " (detail)",
+        routing,
+        retry % routing,
+    ]
+
+    # Arguments the message has no place for: the record is kept, and the
+    # redacting filter reports that it cannot be rendered.
+    pool.error(routing, "detail")
+    assert stream.getvalue().splitlines()[7:] == ["log message could not be rendered (neo4j.pool)"]
+    kinds = [type(f) for f in handler.filters]
+    assert len(kinds) == len(set(kinds)) == 2
+
+
 def test_crawl_prints_the_sdk_parse_failure_without_input(tmp_path):
     """The MCP SDK client logs a reply that fails JSON-RPC validation with its
     traceback; with no handler configured, Python's last-resort handler printed

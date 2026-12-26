@@ -13,6 +13,8 @@ import json
 import os
 import socket
 import stat
+import subprocess
+import sys
 import traceback
 import warnings
 from contextlib import contextmanager
@@ -176,6 +178,41 @@ def test_real_driver_connection_failure_is_one_error_line(monkeypatch, tmp_path)
     (line,) = result.stderr.splitlines()
     assert line.startswith("ERROR: backend unavailable: Couldn't connect to 127.0.0.1:")
     assert FAKE_PASSWORD not in line
+
+
+def test_failed_routing_lookup_is_one_error_line(tmp_path):
+    """The driver logs the routing failure before it raises the same text (#328).
+
+    A subprocess: pytest puts handlers on the root logger, so Python's
+    last-resort handler, which printed the record, is never used in-process.
+    """
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("TOOLGRAPH_", "NEO4J_"))
+    }
+    with socket.socket() as unused:
+        # Bound but not listening, as above.
+        unused.bind(("127.0.0.1", 0))
+        env |= {
+            "TOOLGRAPH_BACKEND": "neo4j",
+            "NEO4J_URI": f"neo4j://127.0.0.1:{unused.getsockname()[1]}",
+            "NEO4J_PASSWORD": FAKE_PASSWORD,
+        }
+        proc = subprocess.run(
+            [sys.executable, "-m", "toolgraph.cli", "check"],
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=tmp_path,
+            env=env,
+            timeout=120,
+        )
+
+    assert (proc.returncode, proc.stdout) == (1, "")
+    assert proc.stderr.splitlines() == [
+        "ERROR: backend unavailable: Unable to retrieve routing information"
+    ]
 
 
 def test_multi_line_guidance_keeps_its_lines(tmp_path):

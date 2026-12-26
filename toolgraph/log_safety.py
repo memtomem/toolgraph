@@ -262,11 +262,40 @@ def filter_uvicorn_loggers() -> None:
             logger.addFilter(kind())
 
 
+class _RoutingFailureFilter(logging.Filter):
+    """Drop the record the Neo4j driver logs when a routing lookup fails.
+
+    Only that record: the driver's logger and exact message, with no
+    arguments and no exception to print.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not (
+            record.name == "neo4j.pool"
+            and type(record.msg) is str
+            and record.msg == "Unable to retrieve routing information"
+            and not record.args
+            and not record.exc_info
+        )
+
+
 def install_on_last_resort() -> None:
     """Filter the handler Python uses when no handler is configured.
+
+    Records are redacted, and the driver's routing-failure record is dropped:
+    the error it raises next, or its warning that it will retry, carries the
+    same text. In a few cases what the CLI reports does not repeat it: a strict
+    read reports the query's own error or a reset instead, and for a host that
+    resolves to no address the driver can fail while building the error.
 
     A program may set ``logging.lastResort`` to None; then there is nothing
     to filter.
     """
-    if logging.lastResort is not None:
-        install(logging.lastResort)
+    handler = logging.lastResort
+    if handler is None:
+        return
+    # First, also when the handler already has a redacting filter: that one
+    # replaces the record with its rendered text.
+    if not any(isinstance(f, _RoutingFailureFilter) for f in handler.filters):
+        handler.filters.insert(0, _RoutingFailureFilter())
+    install(handler)
