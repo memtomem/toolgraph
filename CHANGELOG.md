@@ -60,15 +60,20 @@ All notable changes to Toolgraph are documented here.
   **Upgrading:** this affects a graph that ever crawled a server whose name ends
   with `:`, even if that server was retired since; its tool keys contain `:::`.
   Toolgraph cannot tell which tool an entry on such a key was meant for, and
-  re-ingesting an unchanged manifest can turn a `DENY` into an `ALLOW`:
-  1. Set another `name:` for the server, and crawl with every server succeeding.
+  re-ingesting an unchanged manifest can turn a `DENY` into an `ALLOW`. Do not
+  rely on decisions about these tools until the last step is done:
+  1. If the server is still in use, set another `name:` for it. Crawl with every
+     server succeeding.
   2. Before re-ingesting, decide which tool each manifest entry on such a key was
-     meant for, and write it with the full key. Check `grants`, `data_access`,
-     `governed_by`, `governed_tools` and `expected_exceptions`, and entries that
-     use the bare tool name. Move a grant and the `DENY` that covers it together.
-  3. Re-ingest, and check the decisions with `check-access` before relying on
-     them. `--strict-drift` does not report an entry left on the old key while
-     another server exposes that key.
+     meant for. Check `grants`, `data_access`, `governed_by`, `governed_tools` and
+     `expected_exceptions`, and entries that use the bare tool name. Write an
+     entry for a tool still in use with its full current key, and move a grant
+     and the `DENY` that covers it together. Delete an entry meant for a tool of
+     a retired server: left in place, it applies to any other server's tool with
+     the same key.
+  3. Re-ingest, and check the decisions with `check-access`. `--strict-drift`
+     does not report an entry left on the old key while another server exposes
+     that key.
 
 ## 0.5.0 - 2026-12-13
 

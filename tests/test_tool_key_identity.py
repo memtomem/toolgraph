@@ -128,7 +128,9 @@ def test_the_documented_upgrade_keeps_a_deny_on_the_renamed_server(backend_graph
 
     seed_merged_colon_key(last)
     ingest("a:::b")
-    assert queries.check_access("bot", "a:::b")["verdict"] == "DENY"
+    before = queries.check_access("bot", "a:::b")
+    assert before["verdict"] == "DENY"
+    assert (before["server"], before["tool"]) == {"a": ("a", ":b"), "a:": ("a:", "b")}[last]
 
     loader.load_crawl_result(CrawlResult(server_name="a", tools=[ToolRecord(name=":b")]))
     loader.load_crawl_result(CrawlResult(server_name="a2", tools=[ToolRecord(name="b")]))
@@ -141,3 +143,18 @@ def test_the_documented_upgrade_keeps_a_deny_on_the_renamed_server(backend_graph
         "a2::b": ["a2"],
         "a:::b": ["a"],
     }
+
+
+def test_deleting_a_retired_servers_grant_keeps_it_off_the_other_tool(backend_graph):
+    """The changelog's step for an entry whose server is gone."""
+    bot = {"agents": ["bot"]}
+    seed_merged_colon_key("a:")
+    ingest_governance(
+        Governance.model_validate({**bot, "grants": [{"agent": "bot", "tool": "a:::b"}]})
+    )
+    loader.retire_unlisted_servers({"a"})
+    loader.load_crawl_result(CrawlResult(server_name="a", tools=[ToolRecord(name=":b")]))
+
+    ingest_governance(Governance.model_validate(bot))
+
+    assert queries.check_access("bot", "a:::b")["verdict"] == "NOT_GRANTED"

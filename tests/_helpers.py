@@ -47,11 +47,12 @@ def usage_error_text(usage: str, message: str) -> str:
 
 
 def seed_merged_colon_key(last: str) -> None:
-    """The graph 0.5.0 left after crawling ``a`` + ``:b`` and ``a:`` + ``b``.
+    """The identity 0.5.0 stored after crawling ``a`` + ``:b`` and ``a:`` + ``b``.
 
     One Tool node ``a:::b`` with two EXPOSES edges; its name and server are
     those of the server crawled *last*. ``a:`` is refused now, so its half is
-    written in Cypher.
+    written in Cypher, without the endpoint, crawl time, evidence and
+    generation bump a real crawl also writes.
     """
     assert last in ("a", "a:")
     loader.load_crawl_result(CrawlResult(server_name="a", tools=[ToolRecord(name=":b")]))
