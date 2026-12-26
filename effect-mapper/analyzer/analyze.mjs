@@ -922,6 +922,7 @@ if (isMainThread && process.argv[1] && fs.realpathSync(process.argv[1]) === me) 
     fs.mkdirSync(slices, { recursive: true });
     fs.writeFileSync(path.join(slices, r.rec.package.replaceAll('/', '__') + '.txt'), r.slice);
   }
-  console.log(JSON.stringify(r.rec, null, a.includes('--compact') ? 0 : 1));
-  process.exit(0);
+  // exit only once everything is written: a pipe takes 64 KB at a time, and exiting early cuts the record
+  const text = JSON.stringify(r.rec, null, a.includes('--compact') ? 0 : 1) + '\n';
+  process.stdout.write(text, () => process.exit(0));
 }

@@ -201,7 +201,7 @@ How to read it:
 
 For thousands of other npm packages there is only what a static analyser found.
 Nobody has read these records, and no server was run to compare them with. This
-release has 8,278 packages: 5,492 with about 107,500 tools, and 2,786 where the
+release has 22,119 packages: 15,520 with about 261,000 tools, and 6,599 where the
 analyser found none and says why.
 
 **What it is for:** a warning. If you have a DENY on `~/.ssh` and a tool of such a
@@ -217,11 +217,19 @@ server seems to read any file, the draft says so.
 - no row does not mean no risk. The analyser may have missed a tool or an effect;
 - it is used only when the checked map has no record of the package at all.
 
-**How good it is:** on six ordinary servers that were held back while the analyser
-was made, 97% of its entries were right and it found 98% of the effects. On six
-hard ones (large, bundled or unusual) it was about 64% and 86%. That is the analyser
-alone, before any reader, on twelve servers that were labelled by hand. Nobody has
-measured it on the packages in this map.
+**How good it is:** much weaker than the checked map. The analyser alone was scored
+against the answer keys of both sandbox tests, with none of the readers' work:
+
+| | Result | 95% interval |
+|---|---|---|
+| Real effects it found, on the 29 servers of the test above | 41% (348 of 841) | 20–69% |
+| Real effects it found, on 43 servers of an earlier test | 76% (828 of 1,089) | 59–88% |
+| Entries that are right | about 92% | 87–97% |
+
+Most of what it misses is whole servers: it listed no tool for 11 of the 29. Where
+it listed the tools, it found most of their effects. The last row rests partly on a
+small sample that one examiner judged alone. So read a warning from this map as
+probably right, and no warning as no information.
 
 To save space it leaves out environment variables, effects at startup, notes,
 archive digests and all but two gaps per tool.

@@ -33,7 +33,7 @@ All notable changes to Toolgraph are documented here.
   a DENY policy stands behind it, so it stays rejected under `strict`. The
   command changes no graph, starts no server and needs no backend. Rows you
   wrote always win, and a new draft replaces only its own rows.
-- A second bundled map covers npm packages no reader has checked yet: 8,278 in this
+- A second bundled map covers npm packages no reader has checked yet: 22,119 in this
   release, from a static analyser alone. It is used only for a package the checked
   map has no record of, and only to warn: its tools always count as partly known,
   so they get rows only where a DENY stands behind them, with `confidence: low` and

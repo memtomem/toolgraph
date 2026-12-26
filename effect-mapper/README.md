@@ -47,10 +47,12 @@ toolgraph uses it only to add rows that lead to a DENY, never to call a tool kno
 checked map, because it leaves out every package that one has. The script also leaves out what a draft
 does not use, keeps one record per package, and prints a count for everything it leaves out.
 
-The analyser alone got 97% of its entries right and found 98% of the effects on six ordinary servers held
-back while it was made, and about 64% and 86% on six hard ones. The packages in this tier were not
-sampled. To move a package to the checked map, have a reader and a runner finish it (steps 4 to 6), then
-build both files again.
+On the servers of two blind sandbox tests the analyser alone found 41% (29 servers) and 76% (43 servers)
+of the real effects, and about 92% of its entries were right; `docs/effects.md` has the details. It did
+better on servers picked while it was made, so do not judge it by those.
+
+To move a package to the checked map, have a reader and a runner finish it (steps 4 to 6), then build
+both files again.
 
 ## Files
 
