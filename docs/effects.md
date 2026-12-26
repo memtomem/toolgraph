@@ -201,7 +201,7 @@ How to read it:
 
 For thousands of other npm packages there is only what a static analyser found.
 Nobody has read these records, and no server was run to compare them with. This
-release has 22,119 packages: 15,520 with about 261,000 tools, and 6,599 where the
+release has 22,119 packages: 16,240 with about 317,000 tools, and 5,879 where the
 analyser found none and says why.
 
 **What it is for:** a warning. If you have a DENY on `~/.ssh` and a tool of such a
