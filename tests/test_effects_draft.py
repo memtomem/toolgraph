@@ -1,0 +1,783 @@
+"""`toolgraph effects draft` (ADR-0019).
+
+The property under test: a tool known in part never looks like a known tool.
+Expected rows are written out by hand, never computed by the code under test.
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+import stat
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+from typer.testing import CliRunner
+
+from tests._helpers import ROOT, flat_output
+from toolgraph import cli, config
+from toolgraph.crawler.client import crawl_server
+from toolgraph.effects.draft import build_draft
+from toolgraph.effects.effect_map import Effect, EffectMap, PackageRecord, load_effect_map
+from toolgraph.effects.evidence import drafted_coverage
+from toolgraph.effects.manifest_text import HEADER, merge_rows
+from toolgraph.effects.resources import (
+    NO_EFFECT,
+    effect_resource,
+    governed_resources,
+    reaches,
+    read_target,
+    server_places,
+)
+from toolgraph.graph import driver, loader, queries, selector
+from toolgraph.manifest.ingest import dry_run_ingest, ingest_governance
+from toolgraph.models import CrawlResult, DataAccess, Governance, ServerSpec, ToolRecord
+from toolgraph.policy_impact import build_policy_impact
+from toolgraph.uris import containment_identity_error, normalize_resource_uri
+
+FIXTURE = ROOT / "tests" / "fixtures" / "effect-map.jsonl"
+SECRET = "file:///private/secrets.env"
+PINNED = ServerSpec(name="fs", command="npx", args=["-y", "@demo/server-files@1.2.3", "/tmp"])
+
+
+def _effect(kind: str, target: str) -> Effect:
+    return Effect(kind=kind, target=target, evidence="a.js:1", how="static")
+
+
+def _governance(**fields) -> Governance:
+    return Governance.model_validate(
+        {
+            "agents": ["bot"],
+            "policies": [{"id": "no", "effect": "DENY"}, {"id": "yes", "effect": "ALLOW"}],
+            "governed_by": {SECRET: ["no"]},
+        }
+        | fields
+    )
+
+
+def _demo(*tools: dict, version: str = "1.0.0", **fields) -> EffectMap:
+    record = PackageRecord.model_validate(
+        {"ecosystem": "npm", "package": "demo", "version": version, "status": "mapped"}
+        | {"tools": list(tools)}
+        | fields
+    )
+    return EffectMap("test", "sha256:0", {("npm", "demo"): {version: record}})
+
+
+def _tool(*effects: Effect, name: str = "t", coverage: str = "complete", gaps=()) -> dict:
+    return {
+        "name": name,
+        "coverage": coverage,
+        "gaps": list(gaps),
+        "effects": [e.model_dump() for e in effects],
+    }
+
+
+def _spec(pin: str = "demo@1.0.0", **fields) -> ServerSpec:
+    return ServerSpec(**{"name": "s", "command": "npx", "args": ["-y", pin]} | fields)
+
+
+def _edges(draft) -> list[tuple[str, str, str]]:
+    return [(r.tool, r.mode, r.resource) for r in draft.rows]
+
+
+# --- resources -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "kind,target,uri",
+    [
+        ("file_read", "{path}", "file:///"),
+        ("file_write", "~/.config/{name}.json", "file:///"),  # `name` may hold `..`
+        ("file_read", "/etc/app.conf", "file:///etc/app.conf"),
+        ("file_write", "~/.config/app.json", "file:///~/.config/app.json"),
+        ("file_write", "$TMPDIR/out dir/x", "file:///$TMPDIR/out%20dir/x"),
+        ("file_write", "data/db.json", "file:///$CWD/data/db.json"),
+        ("file_write", "<configured>", "configured:///my%20server/file"),
+        ("net_read", "API.github.com", "https://api.github.com/"),
+        ("net_read", "localhost:3000", "https://localhost:3000/"),
+        ("net_write", "*", "net:///"),
+        ("net_write", "*.example.com", "net:///"),
+        ("net_write", "<configured>", "configured:///my%20server/host"),
+        ("db_read", "<configured>", "configured:///my%20server/database"),
+        ("db_write", "*", "database:///"),
+        ("exec", "git", "exec:///git"),
+        ("exec", "*", "exec:///"),
+        ("exec", "bash", "exec:///"),  # its arguments are commands
+        ("exec", "rm -rf", "exec:///"),
+        ("env_read", "GITHUB_TOKEN", "env:///GITHUB_TOKEN"),
+        ("env_read", "*", "env:///"),
+        # An identity toolgraph refuses falls back to the kind's root.
+        ("file_read", "/data/token=abc", "file:///"),
+    ],
+)
+def test_each_effect_has_one_resource(kind, target, uri):
+    drafted = effect_resource(read_target(_effect(kind, target)), "my server")
+    assert drafted == uri
+    assert normalize_resource_uri(uri) == uri
+    assert containment_identity_error(uri) is None
+
+
+def test_the_no_effect_resource_passes_the_identity_rule():
+    assert containment_identity_error(NO_EFFECT) is None
+
+
+_PLACES = ServerSpec(
+    name="s",
+    command="x",
+    args=["--root=/srv/app", "~/notes", "https://db.corp.test/x"],
+    env={"DB": "postgres://u:p@db.corp.test/prod"},
+    cwd="/work/repo",
+)
+
+
+@pytest.mark.parametrize(
+    "kind,target,governed,expected",
+    [
+        ("file_read", "{path}", SECRET, True),
+        ("file_read", "{path}", "sqlite:///data/a.db", True),
+        ("file_read", "{path}", "https://h.test/", False),
+        ("file_read", "/private/secrets.env", SECRET, True),
+        ("file_read", "/private/../private/SECRETS.env", SECRET, True),
+        ("file_read", "/private", SECRET, True),  # a directory that holds it
+        ("file_read", "/private/secrets.env", "file:///private/", True),  # held by it
+        ("file_read", "/priv", SECRET, False),  # whole segments only
+        ("file_read", "~/.ssh/id", "file:///home/me/.ssh/id", True),
+        ("file_read", "~/.ssh/id", "file:///home/me", True),
+        ("file_read", "~/.ssh/id", SECRET, False),
+        ("file_read", "~/../x", SECRET, True),
+        ("file_read", "$CWD/.env", "file:///work/repo/.env", True),
+        ("file_read", "$CWD/.env", "file:///other/.env", False),
+        ("file_write", "/x", "file:///", True),
+        ("file_write", "<configured>", "file:///srv/app/.env", True),
+        ("file_write", "<configured>", "file:///home/me/notes/a", True),
+        ("file_write", "<configured>", SECRET, False),
+        ("net_read", "api.github.com", "https://api.github.com/repos/x", True),
+        ("net_read", "api.github.com", "http://API.GITHUB.com/", True),
+        ("net_read", "api.github.com", "https://github.com/", False),
+        ("net_read", "api.github.com", "net:///", True),
+        ("net_write", "*", "https://h.test/?q=1", True),
+        ("net_write", "*", SECRET, False),
+        ("net_write", "<configured>", "https://db.corp.test/", True),
+        ("net_write", "<configured>", "https://h.test/", False),
+        ("db_read", "<configured>", "postgres://any.test/db", True),
+        ("db_read", "<configured>", "file:///srv/app/a.db", True),
+        ("db_read", "<configured>", "file:///data/a.db", False),
+        ("db_read", "*", "file:///data/a.db", True),
+        ("exec", "*", "urn:payroll", True),
+        ("exec", "*", "ledger", True),
+        ("exec", "git", "file:///srv/app/.env", True),
+        ("exec", "git", "file:///work/repo/.env", True),
+        ("exec", "git", SECRET, False),
+        ("exec", "git", "exec:///git", True),
+        ("exec", "git", "exec:///curl", False),
+        ("env_read", "A", "env:///A", True),
+        ("env_read", "A", "env:///B", False),
+        ("env_read", "*", "env:///B", True),
+    ],
+)
+def test_which_governed_resource_an_effect_reaches(kind, target, governed, expected):
+    resources = governed_resources(
+        _governance(governed_by={}, governed_resources={governed: ["no"]})
+    )
+    (resource,) = resources.resources
+    assert reaches(read_target(_effect(kind, target)), resource, server_places(_PLACES)) is expected
+
+
+def test_governed_resources_include_what_a_governed_one_contains():
+    governance = _governance(
+        governed_by={"urn:payroll": ["no"], "file:///open": ["yes"], "fs::read_file": ["no"]},
+        resource_containment=[
+            {"parent": "urn:payroll", "child": "file:///pay"},
+            {"parent": "file:///pay", "child": "file:///pay/2026"},
+            {"parent": "file:///other", "child": "file:///other/a"},
+        ],
+    )
+    found = {r.uri: r.deny for r in governed_resources(governance).resources}
+    assert found == {
+        "urn:payroll": True,
+        "file:///pay": True,
+        "file:///pay/2026": True,
+        "file:///open": False,
+    }
+
+
+# --- rows ------------------------------------------------------------------
+
+
+def test_the_rows_of_the_fixture_server():
+    effect_map = load_effect_map(FIXTURE, {("npm", "@demo/server-files")})
+    draft = build_draft([PINNED], _governance(), effect_map, None)
+    rows = [
+        (r.tool, r.mode, r.resource, r.provenance.confidence, r.provenance.evidence)
+        for r in draft.rows
+    ]
+    package = "npm:@demo/server-files@1.2.3"
+    assert rows == [
+        (
+            "fs::read_file",
+            "READS",
+            "file:///",
+            "high",
+            f"{package} dist/index.js:74 (file_read) [effects draft: complete]",
+        ),
+        (
+            "fs::read_file",
+            "READS",
+            SECRET,
+            "medium",
+            f"{package} dist/index.js:74 (file_read; could reach this resource) "
+            "[effects draft: complete]",
+        ),
+        (
+            "fs::write_file",
+            "WRITES",
+            SECRET,
+            "low",
+            f"{package} dist/index.js:90 (file_write; could reach this resource) "
+            "[effects draft: partial]",
+        ),
+        (
+            "fs::add_numbers",
+            "READS",
+            "effect:///none",
+            "medium",
+            f"{package} no outside effect found [effects draft: complete]",
+        ),
+        (
+            "fs::count_calls",
+            "READS",
+            "effect:///none",
+            "medium",
+            f"{package} no outside effect found [effects draft: complete]",
+        ),
+    ]
+    assert {r.provenance.source for r in draft.rows} == {"inferred"}
+
+
+def test_a_chosen_command_reaches_every_governed_resource():
+    governance = _governance(governed_by={SECRET: ["no"], "urn:a": ["yes"]})
+    draft = build_draft([_spec()], governance, _demo(_tool(_effect("exec", "*"))), None)
+    assert _edges(draft) == [
+        ("s::t", "WRITES", "exec:///"),
+        ("s::t", "WRITES", SECRET),
+        ("s::t", "WRITES", "urn:a"),
+    ]
+
+
+def test_two_effects_on_one_edge_make_one_row():
+    effects = [
+        _effect("net_read", "h.test").model_copy(update={"evidence": f"a:{i}"}) for i in range(5)
+    ]
+    (row,) = build_draft([_spec()], _governance(), _demo(_tool(*effects)), None).rows
+    assert row.provenance.evidence == (
+        "npm:demo@1.0.0 a:0, a:1, a:2 and 2 more (net_read) [effects draft: complete]"
+    )
+
+
+FULL = _tool(_effect("net_read", "h.test"), _effect("file_read", "{path}"))
+NEW_KIND = FULL | {"effects": [*FULL["effects"], _effect("print", "*").model_dump()]}
+# Every way a tool can fall short of "exactly this code, wholly known".
+SHORT_OF_COMPLETE = {
+    "partial": (_spec(), _demo(FULL | {"coverage": "partial", "gaps": ["x"]})),
+    "unknown": (_spec(), _demo(FULL | {"coverage": "unknown"})),
+    "gap in a complete tool": (_spec(), _demo(FULL | {"gaps": ["x"]})),
+    "unknown kind": (_spec(), _demo(NEW_KIND)),
+    "unknown record": (_spec(), _demo(FULL, status="unknown", reason="minified")),
+    "unpinned": (_spec("demo"), _demo(FULL)),
+    "tag": (_spec("demo@latest"), _demo(FULL)),
+    "other version": (_spec("demo@1.0.1"), _demo(FULL)),
+    "code from the environment": (_spec(env={"NODE_OPTIONS": "-r x"}), _demo(FULL)),
+    "other command": (_spec(args=["-p", "demo@1.0.0", "other"]), _demo(FULL)),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("why", SHORT_OF_COMPLETE)
+def test_a_tool_not_wholly_known_gets_only_rows_with_a_deny_behind_them(why):
+    spec, effect_map = SHORT_OF_COMPLETE[why]
+    governance = _governance(governed_by={SECRET: ["no"], "file:///open": ["yes"]})
+    draft = build_draft([spec], governance, effect_map, None)
+    assert _edges(draft) == [("s::t", "READS", SECRET)]
+    assert draft.rows[0].provenance.confidence == "low"
+    (tool,) = draft.report["servers"][0]["tools"]
+    assert tool["outcome"] == "drafted_deny_only"
+    assert tool["why_not_complete"]
+    assert [e["resource"] for e in tool["effects"]][:2] == ["https://h.test/", "file:///"]
+
+    ungoverned = build_draft([spec], _governance(governed_by={}), effect_map, None)
+    assert ungoverned.rows == []
+    assert ungoverned.report["servers"][0]["tools"][0]["outcome"] == "left_unmapped"
+
+
+def test_a_partly_known_tool_with_no_known_effect_is_not_called_effect_free():
+    draft = build_draft(
+        [_spec()], _governance(), _demo(_tool(coverage="partial", gaps=["x"])), None
+    )
+    assert draft.rows == []
+
+
+def test_the_report_names_the_newest_version_to_pin():
+    effect_map = load_effect_map(FIXTURE, {("npm", "@demo/server-files")})
+    spec = PINNED.model_copy(update={"args": ["-y", "@demo/server-files"]})
+    (server,) = build_draft([spec], _governance(), effect_map, None).report["servers"]
+    assert server["version_match"] == "unpinned"
+    assert server["pin"] == "@demo/server-files@1.10.0"
+    python = ServerSpec(name="web", command="uvx", args=["demo-mcp-web"])
+    effect_map = load_effect_map(FIXTURE, {("pypi", "demo-mcp-web")})
+    (server,) = build_draft([python], _governance(), effect_map, None).report["servers"]
+    assert server["pin"] == "demo-mcp-web==0.4.0"
+
+
+def test_tool_names_are_checked_against_the_crawl():
+    effect_map = _demo(FULL, _tool(name="gone"))
+    draft = build_draft([_spec()], _governance(), effect_map, {"s": frozenset({"t", "new"})})
+    assert {row.tool for row in draft.rows} == {"s::t"}
+    tools = {t["tool"]: t["outcome"] for t in draft.report["servers"][0]["tools"]}
+    assert tools == {"t": "drafted", "gone": "not_exposed", "new": "left_unmapped"}
+
+
+def test_a_server_without_a_name_gets_no_rows():
+    draft = build_draft([_spec(name=None)], _governance(), _demo(FULL), None)
+    assert draft.rows == []
+    assert "no name:" in draft.report["servers"][0]["reason"]
+
+
+def test_a_deny_no_effect_kind_stands_for_is_reported():
+    governance = _governance(governed_by={"urn:payroll": ["no"], "urn:open": ["yes"]})
+    report = build_draft([_spec()], governance, _demo(FULL), None).report
+    assert report["deny_not_matched"] == ["urn:payroll"]
+
+
+def test_startup_effects_are_shown_and_never_drafted():
+    effect_map = _demo(FULL, startup=[_effect("file_read", "/private").model_dump()])
+    (server,) = build_draft([_spec()], _governance(), effect_map, None).report["servers"]
+    assert [e["could_reach_deny"] for e in server["startup"]] == [[SECRET]]
+
+
+# --- the user's own rows ---------------------------------------------------
+
+
+def test_the_users_rows_win(backend_graph):
+    mine = [
+        # The same edge as a drafted one, under the qualified and the bare name.
+        {"tool": "s::t", "resource": "file:///", "mode": "READS"},
+        {"tool": "t", "resource": SECRET, "mode": "READS", "provenance": {"evidence": "mine"}},
+    ]
+    governance = _governance(data_access=mine, grants=[{"agent": "bot", "tool": "t"}])
+    draft = build_draft([_spec()], governance, _demo(FULL), None)
+    assert _edges(draft) == [("s::t", "READS", SECRET), ("s::t", "READS", "https://h.test/")]
+    _, merged, _ = merge_rows(
+        yaml.safe_dump(governance.model_dump()), governance, draft.rows, set()
+    )
+    assert merged.data_access[-2:] == governance.data_access
+    loader.load_crawl_result(CrawlResult(server_name="s", tools=[ToolRecord(name="t")]))
+    assert ingest_governance(merged).applied
+    with driver.session() as s:
+        evidence = {
+            r["uri"]: (r["source"], r["evidence"])
+            for r in s.run(
+                "MATCH (:Tool)-[e:READS]->(r:Resource) "
+                "RETURN r.uri AS uri, e.source AS source, e.evidence AS evidence"
+            )
+        }
+    assert evidence["file:///"] == ("operator_asserted", None)
+    assert evidence[SECRET] == ("operator_asserted", "mine")
+    assert evidence["https://h.test/"][0] == "inferred"
+
+
+@pytest.mark.parametrize("ref", ["s::t", "t"])
+def test_a_tool_the_user_mapped_is_not_called_effect_free(ref):
+    governance = _governance(data_access=[{"tool": ref, "resource": "urn:x", "mode": "READS"}])
+    draft = build_draft([_spec()], governance, _demo(_tool()), None)
+    assert draft.rows == []
+    assert draft.report["servers"][0]["tools"][0]["outcome"] == "your_rows"
+
+
+def test_a_new_draft_replaces_the_old_one_and_only_that():
+    first = build_draft([_spec()], _governance(), _demo(FULL), None)
+    taken_over = first.rows[0].model_copy(
+        update={
+            "provenance": first.rows[0].provenance.model_copy(
+                update={"source": "operator_asserted"}
+            )
+        }
+    )
+    elsewhere = first.rows[0].model_copy(update={"tool": "other::t"})
+    governance = _governance()
+    governance.data_access = [taken_over, *first.rows[1:], elsewhere]
+    # The server moved to a version the map does not have.
+    second = build_draft([_spec("demo@2.0.0")], governance, _demo(FULL), None)
+    assert second.dropped == {1, 2}
+    assert _edges(second) == [("s::t", "READS", SECRET)]
+
+
+# --- the file --------------------------------------------------------------
+
+ROW = DataAccess.model_validate(
+    {
+        "tool": "s::t",
+        "resource": "file:///a",
+        "mode": "READS",
+        "provenance": {"source": "inferred", "confidence": "low", "evidence": 'x "y" \\ é\u2028'},
+    }
+)
+MINE = "{tool: a, resource: 'urn:x', mode: READS}"
+
+
+@pytest.mark.parametrize(
+    "text,kept",
+    [
+        ("# note\nagents: [a]  # why\n", True),
+        ("agents: [a]", True),
+        ("", True),
+        ("# only a note\n", True),
+        (f"data_access:\n# about mine\n- {MINE}\nagents: [a]\n", True),
+        (f"agents: [a]\ndata_access:\n    - {MINE}  # mine\n\n# after\npolicies: []\n", True),
+        ("data_access: []  # none yet\nagents: [a]\n", True),
+        ("agents: [a]\r\ndata_access: []\r\n", True),
+        ("---\nagents: [a]\n", True),
+        ("  agents: [a]\n", True),
+        # Layouts the edit does not handle are written afresh.
+        ("{agents: [a]}\n", False),
+        (f"data_access: [{MINE}]\n", False),
+        ("agents: [a]\n...\n", False),
+    ],
+)
+def test_rows_are_added_to_the_users_text(text, kept):
+    governance = Governance.model_validate(yaml.safe_load(text) or {})
+    payload, merged, layout_kept = merge_rows(text, governance, [ROW], set())
+    assert layout_kept is kept
+    written = Governance.model_validate(yaml.safe_load(payload))
+    assert written == merged
+    assert written.data_access == [ROW, *governance.data_access]
+    assert written.agents == governance.agents
+    if kept:
+        for comment in ("# note", "# why", "# about mine", "# mine", "# after", "# none yet"):
+            assert payload.count(comment.encode()) == text.count(comment)
+        # Drafting again on the result changes nothing.
+        again, _, _ = merge_rows(payload.decode(), written, [ROW], {0})
+        assert again == payload
+
+
+def test_old_drafts_leave_the_text_without_a_trace():
+    text = f"data_access:\n  - {MINE}\n  # after mine\nagents: [a]\n"
+    governance = Governance.model_validate(yaml.safe_load(text))
+    drafted, merged, _ = merge_rows(text, governance, [ROW, ROW], set())
+    assert HEADER.encode() in drafted
+    removed, _, kept = merge_rows(drafted.decode(), merged, [], {0, 1})
+    assert (removed.decode(), kept) == (text, True)
+    only, merged, _ = merge_rows("agents: [a]\n", Governance(agents=["a"]), [ROW], set())
+    removed, _, kept = merge_rows(only.decode(), merged, [], {0})
+    assert (removed.decode(), kept) == ("agents: [a]\ndata_access: []\n", True)
+
+
+# --- safety, on a graph ----------------------------------------------------
+
+
+def _load(names=("t",)):
+    loader.load_crawl_result(
+        CrawlResult(server_name="s", tools=[ToolRecord(name=name) for name in names])
+    )
+
+
+EXCEPTIONS = {
+    "none": [],
+    "any resource": [{"agent": "bot", "tool": "s::t", "policy": "no"}],
+    "this resource": [{"agent": "bot", "tool": "s::t", "policy": "no", "resource": SECRET}],
+}
+
+
+@pytest.mark.parametrize("exception", EXCEPTIONS)
+@pytest.mark.parametrize("inherited", [False, True], ids=["direct", "inherited"])
+def test_no_profile_admits_a_partly_known_tool_it_would_have_rejected(
+    backend_graph, exception, inherited
+):
+    _load()
+    by = {"urn:vault" if inherited else SECRET: ["no"], "file:///open": ["yes"]}
+    containment = [{"parent": "urn:vault", "child": SECRET}] if inherited else []
+    governance = _governance(
+        grants=[{"agent": "bot", "tool": "s::t"}],
+        governed_by=by,
+        resource_containment=containment,
+        expected_exceptions=EXCEPTIONS[exception],
+    )
+    bare = governance.model_copy(update={"expected_exceptions": []})
+    assert ingest_governance(bare).applied
+    before = {p: selector.eligible_tools("bot", ["s::t"], p)["eligible"] for p in selector.PROFILES}
+    assert before == {"strict": [], "review": ["s::t"], "explore": ["s::t"]}
+
+    for spec, effect_map in SHORT_OF_COMPLETE.values():
+        rows = build_draft([spec], governance, effect_map, None).rows
+        merged = governance.model_copy(update={"data_access": rows})
+        report = ingest_governance(merged)
+        assert report.warnings == []
+        after = {
+            p: selector.eligible_tools("bot", ["s::t"], p)["rejected"] for p in selector.PROFILES
+        }
+        # strict still rejects it, now for the DENY; review rejects it unless
+        # the operator declared the exception; explore never reads a DENY.
+        excepted = exception != "none"
+        reason = "DENY_GOVERNED" if excepted else "DENY_VIOLATION"
+        assert [r["reason"] for r in after["strict"]] == [reason]
+        assert [r["reason"] for r in after["review"]] == ([] if excepted else [reason])
+        assert after["explore"] == []
+
+
+def test_a_partial_row_cannot_outlive_its_deny(backend_graph):
+    _load()
+    spec, effect_map = SHORT_OF_COMPLETE["partial"]
+    governance = _governance(grants=[{"agent": "bot", "tool": "s::t"}])
+    rows = build_draft([spec], governance, effect_map, None).rows
+    drafted = governance.model_copy(update={"data_access": rows})
+    assert ingest_governance(drafted).applied
+
+    # The operator drops the DENY, or turns it into an ALLOW, and keeps the row.
+    for change in ({"governed_by": {}}, {"governed_by": {SECRET: ["yes"]}}):
+        edited = drafted.model_copy(update=change)
+        for warnings in (dry_run_ingest(edited).warnings, ingest_governance(edited).warnings):
+            assert len(warnings) == 1
+            assert "none leads to a DENY policy any more" in warnings[0]
+        with pytest.raises(ValueError):
+            build_policy_impact(edited, agent="bot", candidates=["s::t"], profile="strict")
+        assert selector.eligible_tools("bot", ["s::t"])["eligible"] == []
+
+    # A DENY on the tool, or a row the operator answers for, is enough.
+    own = DataAccess(tool="t", resource="urn:mine", mode="READS")
+    for change in (
+        {"governed_by": {}, "governed_tools": {"t": ["no"]}},
+        {"governed_by": {}, "data_access": [*rows, own]},
+        {"governed_by": {}, "data_access": [*rows, own.model_copy(update={"resource": SECRET})]},
+    ):
+        assert ingest_governance(drafted.model_copy(update=change)).warnings == []
+
+
+def test_a_wholly_known_tool_is_decided_by_policy_alone(backend_graph):
+    names = ["quiet", "reader", "pure"]
+    _load(names)
+    effect_map = _demo(
+        _tool(_effect("net_read", "h.test"), name="quiet"),
+        _tool(_effect("file_read", "{path}"), name="reader"),
+        _tool(name="pure"),
+    )
+    governance = _governance(grants=[{"agent": "bot", "tool": f"s::{n}"} for n in names])
+    rows = build_draft([_spec()], governance, effect_map, None).rows
+    assert ingest_governance(governance.model_copy(update={"data_access": rows})).applied
+    result = selector.eligible_tools("bot", [f"s::{n}" for n in names])
+    assert result["eligible"] == ["s::quiet", "s::pure"]
+    assert [(r["tool_key"], r["reason"]) for r in result["rejected"]] == [
+        ("s::reader", "DENY_VIOLATION")
+    ]
+    assert queries.unmapped_tools() == []
+
+
+# --- the command -----------------------------------------------------------
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    """A project directory with no graph configured."""
+    for name in ("TOOLGRAPH_BACKEND", "TOOLGRAPH_DB_PATH", "TOOLGRAPH_CONFIG"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(config, "_explicit_config_path", None)
+    monkeypatch.delitem(vars(config), "settings", raising=False)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "servers.yaml").write_text(
+        yaml.safe_dump({"servers": [PINNED.model_dump(exclude_defaults=True)]}), encoding="utf-8"
+    )
+    (tmp_path / "governance.yaml").write_text(
+        "# reviewed by ops\n"
+        "agents: [bot]\n"
+        "policies:\n  - {id: secrets-deny, effect: DENY}\n"
+        "grants:\n"
+        "  - {agent: bot, tool: read_file}\n"
+        "  - {agent: bot, tool: write_file}\n"
+        f'governed_by:\n  "{SECRET}": [secrets-deny]\n',
+        encoding="utf-8",
+    )
+    yield tmp_path
+    driver.close_driver()
+
+
+def _invoke(*args: str):
+    return CliRunner().invoke(cli.app, list(args))
+
+
+def _draft(*args: str):
+    return _invoke("effects", "draft", "--map", str(FIXTURE), "--output", "out.yaml", *args)
+
+
+async def test_a_deny_is_found_with_a_file_and_line_and_no_typed_row(project):
+    """End to end on Ladybug: crawl a real server, draft, ingest, ask."""
+    sample = str(ROOT / "tests" / "fixtures" / "sample_server.py")
+    crawled = await crawl_server(ServerSpec(name="fs", command=sys.executable, args=[sample]))
+    assert _invoke("init").exit_code == 0
+    loader.load_crawl_result(crawled)
+    assert "data_access" not in (project / "governance.yaml").read_text(encoding="utf-8")
+
+    unsafe = _invoke("unsafe-tools", "bot")
+    assert "secrets" not in unsafe.stdout
+    drafted = _draft("--json")
+    assert drafted.exit_code == 0, drafted.output
+    report = json.loads(drafted.stdout)
+    assert report["names"] == {"checked": True, "source": "crawled graph"}
+    assert {t["tool"]: t["outcome"] for t in report["servers"][0]["tools"]} == {
+        "read_file": "drafted",
+        "write_file": "drafted_deny_only",
+        "add_numbers": "not_exposed",
+        "count_calls": "not_exposed",
+    }
+    # The draft itself changed nothing.
+    assert _invoke("unsafe-tools", "bot").stdout == unsafe.stdout
+
+    assert _invoke("ingest-manifest", "--governance", "out.yaml").exit_code == 0
+    rows = json.loads(_invoke("unsafe-tools", "bot").stdout)
+    assert [
+        (
+            r["tool_key"],
+            r["resource"],
+            r["policy"],
+            r["classification"],
+            r["provenance"]["evidence"],
+        )
+        for r in rows
+    ] == [
+        (
+            f"fs::{tool}",
+            SECRET,
+            "secrets-deny",
+            "violation",
+            f"npm:@demo/server-files@1.2.3 dist/index.js:{line} ({kind}; could reach this "
+            f"resource) [effects draft: {coverage}]",
+        )
+        for tool, line, kind, coverage in (
+            ("read_file", 74, "file_read", "complete"),
+            ("write_file", 90, "file_write", "partial"),
+        )
+    ]
+    eligible = json.loads(_invoke("eligible-tools", "bot", "read_file", "write_file").stdout)
+    assert eligible["eligible"] == []
+
+
+def test_the_report_for_a_person(project):
+    result = _draft()
+    assert result.exit_code == 0, result.output
+    text = result.stdout
+    package = "npm:@demo/server-files@1.2.3"
+    assert "  tool names: not checked (no graph backend is configured)\n" in text
+    assert (
+        "  write_file: partly known; drafted only what leads to a DENY\n"
+        f"      + WRITES {SECRET}  <- DENY\n"
+        f"          {package} dist/index.js:90 (file_write; could reach this resource) "
+        "[effects draft: partial]\n"
+        "      not fully known: a dynamic import was not followed\n"
+        "      known effects: file_write {path}\n"
+    ) in text
+    assert "Nothing is in effect yet." in text
+    assert not (project / ".toolgraph").exists()
+
+    out = project / "out.yaml"
+    assert out.read_text(encoding="utf-8").startswith("# reviewed by ops\n")
+    if sys.platform != "win32":
+        assert stat.S_IMODE(out.stat().st_mode) == 0o600
+    first = out.read_bytes()
+    assert _invoke(
+        *("effects", "draft", "--governance", "out.yaml", "--map", str(FIXTURE), "-o", "two.yaml")
+    ).exit_code == 0  # fmt: skip
+    assert (project / "two.yaml").read_bytes() == first
+
+
+def test_the_bundled_map_is_the_default(project):
+    result = _invoke("effects", "draft", "--output", "out.yaml", "--json")
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["map"]["source"] == "bundled"
+
+
+def test_an_unreadable_graph_does_not_stop_a_draft(project, monkeypatch):
+    monkeypatch.setenv("TOOLGRAPH_BACKEND", "ladybug")
+    names = json.loads(_draft("--json").stdout)["names"]
+    assert names["checked"] is False
+    assert not (project / ".toolgraph").exists()
+    assert (
+        "--no-check-names"
+        in json.loads(_draft("--json", "--no-check-names").stdout)["names"]["source"]
+    )
+
+
+@pytest.mark.parametrize("name", ["governance.yaml", "servers.yaml"])
+def test_an_input_is_never_overwritten(project, name):
+    before = (project / name).read_bytes()
+    result = _invoke("effects", "draft", "--output", f"./{name}")
+    assert (result.exit_code, result.stderr) == (
+        1,
+        "ERROR: --output must not overwrite an input file\n",
+    )
+    assert (project / name).read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "name,text,message",
+    [
+        ("governance.yaml", "agents: hunter2\n", "agents"),
+        ("servers.yaml", "servers: hunter2\n", "servers"),
+        (
+            "servers.yaml",
+            "servers: [{name: a, command: x}, {name: a, command: y}]",
+            "gives one name to more than one server",
+        ),
+    ],
+)
+def test_a_bad_input_is_one_error_line(project, name, text, message):
+    (project / name).write_text(text, encoding="utf-8")
+    result = _draft()
+    assert result.exit_code == 1
+    assert message in result.stderr
+    assert "hunter2" not in result.output
+    assert not (project / "out.yaml").exists()
+
+
+def test_an_output_is_required(project):
+    result = _invoke("effects", "draft")
+    assert result.exit_code == 2
+    assert "Missing option '--output'" in flat_output(result.stderr)
+
+
+def test_secrets_in_servers_yaml_are_not_shown(project):
+    spec = PINNED.model_dump(exclude_defaults=True) | {"env": {"API_KEY": "hunter2"}}
+    spec["args"] = [*spec["args"], "--token", "hunter3"]
+    (project / "servers.yaml").write_text(yaml.safe_dump({"servers": [spec]}), encoding="utf-8")
+    for flags in ((), ("--json",)):
+        result = _draft(*flags)
+        assert result.exit_code == 0
+        assert "hunter" not in result.output
+    assert "hunter" not in Path("out.yaml").read_text(encoding="utf-8")
+
+
+def test_the_mark_belongs_to_inferred_rows_only():
+    marked = "npm:demo@1.0.0 a.js:1 (file_read) [effects draft: partial]"
+    assert drafted_coverage("inferred", marked) == "partial"
+    assert drafted_coverage("operator_asserted", marked) is None
+    assert drafted_coverage("inferred", f"{marked} checked by hand") is None
+    assert drafted_coverage("inferred", None) is None
+
+
+def test_every_target_shape_makes_a_manifest_that_ingests():
+    kinds = ("file_read", "file_write", "net_read", "net_write", "db_read", "db_write", "exec")
+    targets = (
+        "{path}",
+        "*",
+        "<configured>",
+        "/a b",
+        "x.test",
+        "a\nb",
+        "é",
+        "",
+        "http://u:p@h/",
+        "~",
+    )
+    for kind, target in itertools.product((*kinds, "env_read"), targets):
+        rows = build_draft([_spec()], _governance(), _demo(_tool(_effect(kind, target))), None).rows
+        assert rows, (kind, target)
+        for row in rows:
+            assert containment_identity_error(row.resource) is None

@@ -23,6 +23,7 @@ decision, consequences. Statuses: Proposed / Accepted / Superseded.
 | [0016](0016-catalog-collection-budget.md) | Per-server catalog collection budget | Accepted |
 | [0017](0017-ladybug-default-neo4j-optional.md) | Ladybug becomes the default backend; Neo4j becomes an optional extra | Accepted |
 | [0018](0018-resource-containment-inherited-deny.md) | Authored resource containment with inherited DENY | Accepted |
+| [0019](0019-effect-map-drafts.md) | Draft data_access rows from an effect map; a partly known tool only ever gains a DENY | Proposed |
 
 Background for 0003–0005: `docs/context-engineering-tool-selection-report.md`
 and the 2026-06-11 external (Codex) review of the improvement plan.

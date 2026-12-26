@@ -236,6 +236,10 @@ uv run toolgraph audit-report --format markdown     # human-readable audit repor
 uv run toolgraph worksheet                          # Markdown: servers, tools + hints, resources,
                                                     # and a data_access row per exposed tool with no READS/WRITES
 
+# data_access rows for public servers the effect map knows; writes a file, not the graph
+uv run toolgraph effects draft --servers examples/servers.yaml \
+  --governance examples/governance.yaml --output governance.drafted.yaml
+
 # selector surface (ADR-0005) — batch, deterministic, no relevance scoring
 uv run toolgraph rank-features public-bot \
   filesystem::read_file filesystem::list_directory filesystem::write_file
@@ -469,6 +473,7 @@ to stderr) and exit 0 by default — gating is opt-in.
 | `unsafe-tools --fail-on-violation` | 1 when any `violation` row remains in the printed output (with or without `--all`) |
 | `audit-report --fail-on-blocking` | 1 when `status` is `fail` (unsafe violations or drifted governed tools) |
 | `worksheet` | 0, also on a graph with nothing crawled · 1 with one `ERROR:` line when the graph state kept changing across the read's retries or a reset is in progress |
+| `effects draft` | 0 after writing the file, whatever is known about the servers · 1 with one `ERROR:` line and no file on an unreadable or invalid input, an `--output` that names an input, or an I/O failure · 2 without `--output`. No backend is needed: an unreadable graph only means tool names are not checked |
 | `preflight` | 0 for advisory allow, warn, and unresolved identity · 1 when the artifact cannot be built or written |
 | `control-preflight` | 0 including advisory warnings · 1 on an invalid plan or an I/O failure |
 | `policy impact` | 0 after printing or writing the report, including for an unknown `--agent` (its comparisons are reported as unresolved) · 1 on an unreadable or invalid manifest, an `--output` that names the manifest, unresolved graph state, or I/O failure · 2 on an unknown `--profile` |
@@ -624,6 +629,24 @@ authored tree (`Resource -[:CONTAINS]-> Resource`): any tool reading or writing
 a descendant inherits `DENY` policies bound to its ancestors, naming the
 governed ancestor in `governed_resource` and rendering `<-CONTAINS-` hops in
 `path` ([ADR-0018](https://github.com/memtomem/toolgraph/blob/main/docs/adr/0018-resource-containment-inherited-deny.md)).
+
+### Drafting data_access for public servers
+
+You do not have to type the rows for a public server the effect map knows.
+`toolgraph effects draft` reads `servers.yaml` and `governance.yaml` and writes a
+complete governance file: yours, plus rows with `source: inferred` and evidence
+such as `npm:pkg@1.2.3 dist/index.js:74`. It never changes the graph. Review the
+file and ingest it.
+
+A row is drafted for every effect only when the map knows the tool completely,
+for the exact version `servers.yaml` pins. Any other tool gets a row only where
+one of your DENY policies stands behind it, so a partly known tool stays
+rejected under `strict`. An effect whose target a parameter chooses also gets a
+row for each governed resource it could reach: a DENY on
+`file:///private/secrets.env` marks `read_file` without a typed row. The report
+says, per tool, what is known and what was not drafted. See
+[docs/effects.md](https://github.com/memtomem/toolgraph/blob/main/docs/effects.md) and
+[ADR-0019](https://github.com/memtomem/toolgraph/blob/main/docs/adr/0019-effect-map-drafts.md).
 
 ### Tool annotations are self-claims, not facts
 
@@ -885,7 +908,7 @@ message over MCP and a usage error (exit 2) on the CLI.
 The other commands have no MCP tool: `example init`, `init`, `init-schema`,
 `check`, `doctor`, `crawl`, `ingest-manifest`, `reset`, `serve`, `worksheet`, `preflight`,
 `control-preflight`, `policy impact` / `check` / `compile` / `review-plan` /
-`propose`, and `review-candidates list` / `annotate`.
+`propose`, `review-candidates list` / `annotate`, and `effects draft`.
 
 ## Inputs
 
@@ -938,6 +961,7 @@ toolgraph/
   policy_review.py      accepted trace evidence -> policy review plan
   policy_propose.py     grant proposals from observed gateway usage
   worksheet.py          authoring worksheet over the crawled catalog
+  effects/              data_access drafts from a map of public MCP servers (ADR-0019)
   review_candidates.py  Tracegraph review-candidate intake and annotations
   artifacts.py          canonical JSON, private atomic writes, digests
   artifact_safety.py    evidence scrubbing and artifact identity checks

@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://toolgraph.dev/contracts/effect-map.schema.json",
+  "title": "Effect Map Record",
+  "description": "One line of an effect map (JSON Lines): what each tool of one published version of an MCP server package reads, writes, sends and runs. At most one line per (ecosystem, package, version). The literal key \"package\" must not be written with JSON escapes: readers find a package by it without parsing every line.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["ecosystem", "package", "version", "status", "tools"],
+  "properties": {
+    "ecosystem": {"type": "string", "enum": ["npm", "pypi"]},
+    "package": {"type": "string", "pattern": "^(@[a-z0-9~-][a-z0-9._~-]*/)?[A-Za-z0-9~-][A-Za-z0-9._~-]*$"},
+    "version": {
+      "description": "One exact published version, never a tag or a range.",
+      "type": "string",
+      "pattern": "^[0-9A-Za-z][0-9A-Za-z.+!_-]{0,99}$"
+    },
+    "integrity": {
+      "description": "The registry's digest of the analysed archive. Informational: toolgraph does not compare it.",
+      "type": ["string", "null"]
+    },
+    "weekly_downloads": {"type": ["integer", "null"], "minimum": 0},
+    "status": {"type": "string", "enum": ["mapped", "unknown"]},
+    "reason": {"description": "Why status is unknown.", "type": ["string", "null"]},
+    "startup": {
+      "description": "What the server does when it starts, before any call.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/Effect"}
+    },
+    "tools": {"type": "array", "items": {"$ref": "#/$defs/Tool"}}
+  },
+  "$defs": {
+    "Tool": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["name", "coverage", "effects"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1, "not": {"pattern": "::"}},
+        "coverage": {
+          "description": "complete: every path from the handler was followed to its end and nothing was left unresolved. partial: something was not resolved, and gaps says what. unknown: not analysed.",
+          "type": "string",
+          "enum": ["complete", "partial", "unknown"]
+        },
+        "gaps": {"type": "array", "items": {"type": "string"}},
+        "effects": {"type": "array", "items": {"$ref": "#/$defs/Effect"}}
+      },
+      "if": {"properties": {"coverage": {"const": "complete"}}},
+      "then": {"properties": {"gaps": {"maxItems": 0}}}
+    },
+    "Effect": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["kind", "target", "evidence", "how"],
+      "properties": {
+        "kind": {
+          "description": "file_write covers create, change, move and delete. net_read is an HTTP GET or HEAD; net_write is any other method or send, a search over POST included. exec starts a program. local_state is in the server's memory only and is not an outside effect.",
+          "type": "string",
+          "enum": [
+            "file_read",
+            "file_write",
+            "net_read",
+            "net_write",
+            "db_read",
+            "db_write",
+            "exec",
+            "local_state",
+            "env_read"
+          ]
+        },
+        "target": {
+          "description": "\"<configured>\" when the operator's configuration picks it. \"*\" or \"{path}\" when a parameter picks it. Otherwise a file path (~, $TMPDIR and $CWD are symbolic), a host, a program name or a variable name.",
+          "type": "string"
+        },
+        "param": {
+          "description": "The tool parameter that picks the target.",
+          "type": ["string", "null"]
+        },
+        "evidence": {
+          "description": "file:line inside the package, without a URI.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "how": {
+          "description": "static: found by analysis of the code. read: found by reading it. observed: seen when the tool ran in a sandbox.",
+          "type": "string",
+          "enum": ["static", "read", "observed"]
+        },
+        "note": {"type": ["string", "null"]}
+      }
+    }
+  }
+}
