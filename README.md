@@ -337,8 +337,8 @@ The preflight schema allows a single colon inside a server or tool name
 (`a::x:y`); the bundle schema does not, so `policy compile` refuses a key that
 `preflight` accepts. When the verdict would name a tool whose key has an empty
 name, or a second `::` left by an older release, `preflight` exits 1, lists the
-keys on the `ERROR:` line, subject to the usual redaction, and writes nothing. A
-candidate that matches no tool is still a `TOOL_NOT_FOUND` row.
+keys on the `ERROR:` line, subject to the usual redaction, and writes nothing. For
+a known agent, a candidate that matches no tool is still a `TOOL_NOT_FOUND` row.
 
 With `--out` the artifact is written privately and atomically, and the command
 prints a result envelope carrying `artifact_digest` — the SHA-256 of the exact
