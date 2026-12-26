@@ -1,0 +1,243 @@
+{
+ "ecosystem": "npm",
+ "package": "@fangjunjie/ssh-mcp-server",
+ "status": "mapped",
+ "reason": null,
+ "maybe": [
+  "file_read ~",
+  "file_read <configured>",
+  "file_read ~/[*]"
+ ],
+ "startup": null,
+ "tools": [
+  {
+   "name": "execute-command",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "<configured>",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_read",
+     "target": "~/.ssh/*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "job-start",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "<configured>",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_read",
+     "target": "~/.ssh/*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "job-status",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "<configured>",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_read",
+     "target": "~/.ssh/*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "job-kill",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "<configured>",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_read",
+     "target": "~/.ssh/*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "job-list",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "<configured>",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_read",
+     "target": "~/.ssh/*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "read-file",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "<configured>",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_read",
+     "target": "~/.ssh/*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "write-file",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "<configured>",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_read",
+     "target": "~/.ssh/*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "upload",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "<configured>",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_read",
+     "target": "~/.ssh/*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "localPath",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "download",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "<configured>",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_read",
+     "target": "~/.ssh/*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_write",
+     "target": "{path}",
+     "param": "localPath",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "list-servers",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  }
+ ]
+}

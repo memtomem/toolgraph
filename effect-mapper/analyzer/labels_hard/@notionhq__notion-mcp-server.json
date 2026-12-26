@@ -1,0 +1,370 @@
+{
+ "ecosystem": "npm",
+ "package": "@notionhq/notion-mcp-server",
+ "status": "mapped",
+ "reason": null,
+ "maybe": [],
+ "startup": null,
+ "tools": [
+  {
+   "name": "API-get-user",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "API-get-users",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "API-get-self",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "API-get-block-children",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "API-retrieve-a-block",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "API-retrieve-a-page",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "API-retrieve-a-page-property",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "API-retrieve-a-comment",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "API-retrieve-a-data-source",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "API-list-data-source-templates",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "API-retrieve-a-database",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "API-retrieve-page-markdown",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "API-post-search",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "API-patch-block-children",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "API-update-a-block",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "API-delete-a-block",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "API-patch-page",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "API-post-page",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "API-create-a-comment",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "API-query-data-source",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "API-update-a-data-source",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "API-create-a-data-source",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "API-move-page",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "API-update-page-markdown",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "api.notion.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  }
+ ]
+}

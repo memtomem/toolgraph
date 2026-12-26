@@ -1,0 +1,13 @@
+{
+  "name": "toolgraph-effect-analyzer",
+  "private": true,
+  "type": "module",
+  "description": "Static analysis of what the tools of an MCP server package do",
+  "license": "Apache-2.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "score": "node score.mjs -v",
+    "analyze": "node run_all.mjs"
+  },
+  "dependencies": { "oxc-parser": "^0.164.0" }
+}

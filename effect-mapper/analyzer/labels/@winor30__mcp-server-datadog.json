@@ -1,0 +1,324 @@
+{
+ "ecosystem": "npm",
+ "package": "@winor30/mcp-server-datadog",
+ "status": "mapped",
+ "reason": null,
+ "startup": null,
+ "tools": [
+  {
+   "name": "list_incidents",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.datadoghq.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_incident",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.datadoghq.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "query_metrics",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.datadoghq.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_monitors",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.datadoghq.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "list_dashboards",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.datadoghq.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_dashboard",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.datadoghq.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "list_hosts",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.datadoghq.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_active_hosts_count",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.datadoghq.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "list_downtimes",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.datadoghq.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_rum_applications",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.datadoghq.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_rum_events",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.datadoghq.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_rum_grouped_event_count",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.datadoghq.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_rum_page_performance",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.datadoghq.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_rum_page_waterfall",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.datadoghq.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_logs",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "api.datadoghq.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_all_services",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "api.datadoghq.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "list_traces",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "api.datadoghq.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "mute_host",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "api.datadoghq.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "unmute_host",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "api.datadoghq.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "schedule_downtime",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "api.datadoghq.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "cancel_downtime",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "api.datadoghq.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  }
+ ]
+}

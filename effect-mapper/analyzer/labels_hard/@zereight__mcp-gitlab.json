@@ -1,0 +1,422 @@
+{
+ "ecosystem": "npm",
+ "package": "@zereight/mcp-gitlab",
+ "status": "mapped",
+ "reason": null,
+ "partial_list": true,
+ "maybe": [
+  "file_\\w+ ~/\\.gitlab-mcp.*",
+  "file_\\w+ <configured>",
+  "exec (open|<configured>)",
+  "net_\\w+ 127.0.0.1",
+  "net_write gitlab.com!oauth"
+ ],
+ "startup": null,
+ "tools": [
+  {
+   "name": "get_issue",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "list_issues",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "my_issues",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_project",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "list_projects",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_merge_request",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "list_merge_requests",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_repository_tree",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "list_commits",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_commit",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "list_labels",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_branch",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "list_branches",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_merge_request_notes",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_commit_diff",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_file_blame",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "list_project_members",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "whoami",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "search_repositories",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_file_contents",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_merge_request_diffs",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "create_issue",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "update_issue",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "create_merge_request",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "create_issue_note",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "create_merge_request_thread",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "resolve_merge_request_thread",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "gitlab.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  }
+ ]
+}

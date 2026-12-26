@@ -1,0 +1,39 @@
+{
+ "ecosystem": "npm",
+ "package": "@brave/brave-search-mcp-server",
+ "status": "mapped",
+ "reason": null,
+ "startup": null,
+ "tools": [
+  {
+   "name": "*",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "api.search.brave.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "brave_answers",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "api.search.brave.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  }
+ ]
+}

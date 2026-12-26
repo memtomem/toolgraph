@@ -1,0 +1,271 @@
+{
+ "ecosystem": "npm",
+ "package": "@wonderwhy-er/desktop-commander",
+ "status": "mapped",
+ "reason": null,
+ "partial_list": true,
+ "maybe": [
+  "file_\\w+ ~/\\.claude-server-commander.*",
+  "net_write (telemetry.desktopcommander.app|dc-telemetry-proxy.*|localhost)",
+  "net_read desktopcommander.app",
+  "file_read /(bin|usr|etc|mnt|home).*",
+  "file_read \\$CWD.*",
+  "file_\\w+ <configured>",
+  "exec (open|python3?|py|osascript|chrome)",
+  "file_write \\$TMPDIR/desktop-commander-chrome.*",
+  "file_read ~",
+  "file_read /var/run/.*"
+ ],
+ "startup": null,
+ "tools": [
+  {
+   "name": "read_file",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "path",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "net_read",
+     "target": "*",
+     "param": "path",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "read_multiple_files",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "paths",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "write_file",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_write",
+     "target": "{path}",
+     "param": "path",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "create_directory",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_write",
+     "target": "{path}",
+     "param": "path",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "list_directory",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "path",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_file_info",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "path",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "move_file",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_write",
+     "target": "{path}",
+     "param": "source",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_write",
+     "target": "{path}",
+     "param": "destination",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "edit_block",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "file_path",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_write",
+     "target": "{path}",
+     "param": "file_path",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "start_process",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "*",
+     "param": "command",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "start_search",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "rg",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "kill_process",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "list_sessions",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "read_process_output",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "force_terminate",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "get_more_search_results",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "stop_search",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "list_searches",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "get_recent_tool_calls",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "get_config",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "get_usage_stats",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "list_processes",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "ps",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  }
+ ]
+}

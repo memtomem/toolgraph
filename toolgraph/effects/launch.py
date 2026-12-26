@@ -15,7 +15,8 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from toolgraph.models import ServerSpec
 
-NPM_NAME = re.compile(r"(?:@[a-z0-9~-][a-z0-9._~-]*/)?[a-zA-Z0-9~-][a-zA-Z0-9._~-]*")
+# npm lets a scope start with an underscore, and an unscoped name not.
+NPM_NAME = re.compile(r"(?:@[a-z0-9_~-][a-z0-9._~-]*/)?[a-zA-Z0-9~-][a-zA-Z0-9._~-]*")
 PYPI_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?")
 # One exact release. A tag (`latest`) or a range (`^1.2`, `1`) names whatever
 # the registry serves on the day the server starts.

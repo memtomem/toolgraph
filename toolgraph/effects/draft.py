@@ -9,6 +9,7 @@ stands behind it, which can reject the tool and never admit it.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -33,6 +34,7 @@ from toolgraph.effects.resources import (
     ServerPlaces,
     Target,
     effect_resource,
+    exact_uri,
     governed_resources,
     reaches,
     read_target,
@@ -52,10 +54,13 @@ NOT_IN_RECORD = "the crawled server exposes this tool and the map does not descr
 NOT_EXPOSED = "the crawled server does not expose this tool"
 UNREADABLE_EFFECT = "the map gives an effect of a kind this release does not know"
 BAD_KEY = "the tool key cannot be written in a manifest"
-CHECK_PROGRAM = "starts {program}; what that program opens by itself is not known here"
 CHECK_CONFIGURED = (
     "uses a {what} that this server's configuration picks; if you govern that {what}, "
     "check that a row names it"
+)
+CHECK_FOLDER = (
+    "works in the folder the server starts in, which servers.yaml does not set, so it could be "
+    "any folder; cwd: narrows this down"
 )
 _CONFIGURED_WORD = {"file": "file", "net": "host", "db": "database", "exec": "program"}
 
@@ -98,20 +103,39 @@ def _entries(
         if effect.kind not in MODES:
             continue
         mode, target = MODES[effect.kind], read_target(effect)
+        exact = exact_uri(target) if target.value else None
         add(mode, effect_resource(target, server), effect, reached=False)
         for resource in governed.resources:
             if reaches(target, resource, places):
-                add(mode, resource.uri, effect, reached=True)
-        if (check := _check(target)) and check not in checks:
+                add(mode, resource.uri, effect, reached=resource.uri != exact)
+        if (check := _check(target, places)) and check not in checks:
             checks.append(check)
+    _fold_into_folders(entries, {resource.uri for resource in governed.resources})
     return entries, checks
 
 
-def _check(target: Target) -> str | None:
+def _fold_into_folders(entries: dict[tuple[str, str], _Entry], governed: set[str]) -> None:
+    """Move a file's effects to the row of a folder the same tool uses the same way.
+
+    `~/.config/x`, `~/.config/x/token` and `~/.config/x/log` say one thing. A
+    governed resource keeps its row, and the root is not such a folder.
+    """
+    for mode, uri in sorted(entries, reverse=True):
+        if not uri.startswith("file:///") or uri in governed:
+            continue
+        folder = uri.rpartition("/")[0]
+        while len(folder) > len("file:///"):
+            if (mode, folder) in entries:
+                entries[mode, folder].effects += entries.pop((mode, uri)).effects
+                break
+            folder = folder.rpartition("/")[0]
+
+
+def _check(target: Target, places: ServerPlaces) -> str | None:
+    if places.cwd is None and re.fullmatch(r"\$CWD(/\**)?", target.value):
+        return CHECK_FOLDER
     if target.configured:
         return CHECK_CONFIGURED.format(what=_CONFIGURED_WORD[target.family])
-    if target.family == "exec" and not target.wide:
-        return CHECK_PROGRAM.format(program=target.value)
     return None
 
 
@@ -196,6 +220,13 @@ def _tool_report(name: str, key: str, tool: MappedTool | None, server: str) -> d
         "rows": [],
         "why_not_complete": [],
         "checks": [],
+        "programs": sorted(
+            {
+                target.value
+                for effect in (tool.effects if tool else ())
+                if effect.kind == "exec" and (target := read_target(effect)).value
+            }
+        ),
         "effects": [_effect_report(e, server) for e in tool.effects] if tool else [],
     }
 
@@ -232,7 +263,8 @@ def build_draft(
         )
         rows.extend(server_rows)
         servers.append(report)
-    tools = [tool for server in servers for tool in server["tools"]]
+    found = [tool for server in servers for tool in server["tools"]]
+    tools = [tool for tool in found if tool["outcome"] != "not_exposed"]
     report = {
         "schema_version": 1,
         "kind": REPORT_KIND,
@@ -243,6 +275,7 @@ def build_draft(
             "servers": len(servers),
             "tools": len(tools),
             "tools_fully_known": sum(tool["fully_known"] for tool in tools),
+            "tools_not_exposed": len(found) - len(tools),
             "tools_left_unmapped": sum(tool["outcome"] == "left_unmapped" for tool in tools),
             "rows_drafted": len(rows),
             "rows_kept": len(kept),

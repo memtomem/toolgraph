@@ -1,0 +1,351 @@
+{
+ "ecosystem": "npm",
+ "package": "@bitbonsai/mcpvault",
+ "status": "mapped",
+ "reason": null,
+ "startup": null,
+ "tools": [
+  {
+   "name": "read_note",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "path",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "list_directory",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "path",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_frontmatter",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "path",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_note_outline",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "path",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "read_note_lines",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "path",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "read_multiple_notes",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "paths",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_notes_info",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "paths",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "write_note",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "path",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_write",
+     "target": "{path}",
+     "param": "path",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "patch_note",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "path",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_write",
+     "target": "{path}",
+     "param": "path",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "update_frontmatter",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "path",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_write",
+     "target": "{path}",
+     "param": "path",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "manage_tags",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "path",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_write",
+     "target": "{path}",
+     "param": "path",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "delete_note",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_write",
+     "target": "{path}",
+     "param": "path",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "move_note",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "oldPath",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_write",
+     "target": "{path}",
+     "param": "oldPath",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_write",
+     "target": "{path}",
+     "param": "newPath",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_read",
+     "target": "<configured>",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "move_file",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "oldPath",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_write",
+     "target": "{path}",
+     "param": "oldPath",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_write",
+     "target": "{path}",
+     "param": "newPath",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "search_notes",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "<configured>",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_vault_stats",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "<configured>",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "list_all_tags",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "<configured>",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "wiki_link",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "<configured>",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  }
+ ]
+}

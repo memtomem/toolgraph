@@ -21,6 +21,10 @@ contacts a server. Nothing counts until you ingest the file.
 The decision and its alternatives are in
 [ADR-0019](adr/0019-effect-map-drafts.md).
 
+The report is a summary for each server: which DENY is reached and by which
+tools, with one proof, then what the tools touch most, then what is not fully
+known. `--json` lists every tool and effect. The file has one line per row.
+
 ## The rule
 
 **A tool known in part must never look like a known tool.** `strict` rejects a
@@ -79,17 +83,20 @@ it.
 | `file_read`, `file_write` | chosen by a parameter | `file:///` |
 | | a fixed file | `file:///etc/app.conf`, `file:///~/.config/app.json` |
 | `net_read`, `net_write` | a host | `https://api.github.com/` |
+| | any host of a service | `net:///*.example.com` |
 | | chosen by a parameter | `net:///` |
 | `db_read`, `db_write` | chosen by a parameter | `database:///` |
 | `exec` | a fixed program | `exec:///git` |
-| | a command, or a shell or interpreter | `exec:///` |
-| `env_read` | a variable | `env:///GITHUB_TOKEN` |
+| | a command, or a shell or interpreter with a parameter | `exec:///` |
+| `env_read` | variables | `configured:///<server>/environment`, one row for all |
 | file, net, db or exec | picked by configuration | `configured:///<server>/file`, `/host`, `/database`, `/program` |
 | none | | `effect:///none` |
 
 `file_read`, `net_read`, `db_read` and `env_read` are READS, everything else is
-WRITES. A target that cannot be read counts as the widest one of its kind. You
-can govern any of these resources, or put them in `resource_containment`:
+WRITES. Files that a tool uses inside a folder it also uses share the folder's
+row, and a variable you govern as `env:///NAME` gets its own. A target that
+cannot be read counts as the widest one of its kind. You can govern any of these
+resources, or put them in `resource_containment`:
 
 ```yaml
 governed_by:
@@ -111,6 +118,9 @@ row for each governed resource the effect could reach:
   at the paths and hosts named in that server's `servers.yaml` entry. Values
   are compared, never printed. A configured database reaches every governed
   database.
+
+- A tool that works in the folder its server starts in could reach any file,
+  because that folder is not known. Set `cwd:` in `servers.yaml` to narrow it.
 
 This is wide on purpose: `read_file` is marked even if the server restricts
 itself to one directory. If a tool may reach a governed resource by design,
@@ -145,10 +155,21 @@ but `ingest-manifest` refuses a file that names a tool no crawl has seen.
 
 ## The map
 
-`--map PATH` uses your own map in place of the bundled one. The format is JSON
-Lines, one object per package version, described by
+The bundled map describes 946 npm packages and about 41,000 tools. In 730 packages
+the tools are mapped, 68% of them completely. For the others the map gives the
+reason, such as "library, not a server" or "compiled program". It is one release's
+snapshot; servers in it move on.
+
+`--map PATH` uses your own map in its place. The format is JSON Lines, one object
+per package version, plain or gzip, described by
 [`effect-map.schema.json`](../contracts/effect-map.schema.json). Only the lines
-for your packages are read, so a large map loads fast.
+for your packages are parsed, so the bundled 45 MB take about 0.2 seconds. A map may
+unpack to at most 512 MB, and a line to 16 MB. The digest in the report is the one
+`sha256sum` gives for the file.
+
+[`effect-mapper/`](../effect-mapper/README.md) has the tools and the instructions
+the map was made with. `scripts/build_effect_map.py MAP.jsonl` checks a new map and
+writes it as the bundled file.
 
 **A map decides what counts as known. Use one only from a source you trust.**
 Its strings are still treated as untrusted: names and versions must have a

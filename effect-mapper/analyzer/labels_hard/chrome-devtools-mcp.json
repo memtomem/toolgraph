@@ -1,0 +1,244 @@
+{
+ "ecosystem": "npm",
+ "package": "chrome-devtools-mcp",
+ "status": "mapped",
+ "reason": null,
+ "partial_list": true,
+ "maybe": [
+  "file_\\w+ .*chrome-devtools-mcp.*",
+  "exec .*",
+  "file_\\w+ \\$CWD.*",
+  "net_read registry.npmjs.org",
+  "file_read <configured>",
+  "net_write (play.googleapis.com|localhost|127.0.0.1|<configured>)"
+ ],
+ "startup": null,
+ "tools": [
+  {
+   "name": "click",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "click_at",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "fill",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "type_text",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "drag",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "fill_form",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "press_key",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "evaluate_script",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "new_page",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "*",
+     "param": "url",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "navigate_page",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "*",
+     "param": "url",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "upload_file",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "filePaths",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "take_screenshot",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_write",
+     "target": "{path}",
+     "param": "filePath",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_write",
+     "target": "$TMPDIR/*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "list_pages",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "select_page",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "close_page",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "resize_page",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "hover",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  }
+ ]
+}

@@ -645,7 +645,8 @@ rejected under `strict`. An effect whose target a parameter chooses also gets a
 row for each governed resource it could reach: a DENY on
 `file:///private/secrets.env` marks `read_file` without a typed row. The report
 says, per tool, what is known and what was not drafted. See
-[docs/effects.md](https://github.com/memtomem/toolgraph/blob/main/docs/effects.md) and
+[docs/effects.md](https://github.com/memtomem/toolgraph/blob/main/docs/effects.md),
+[how the map is made](https://github.com/memtomem/toolgraph/blob/main/effect-mapper/README.md) and
 [ADR-0019](https://github.com/memtomem/toolgraph/blob/main/docs/adr/0019-effect-map-drafts.md).
 
 ### Tool annotations are self-claims, not facts
@@ -974,6 +975,7 @@ toolgraph/
 contracts/              JSON Schemas for the exchanged artifacts, their fixtures, vendored Tracegraph contract
 examples/               crawl targets and manifests for the repository demos (see examples/README.md)
 scripts/                demos, smoke harnesses, release and dependency-audit helpers
+effect-mapper/          how the bundled effect map is made: analyser, sandbox, reader and runner guides
 docs/                   guides, ADRs, release runbook
 tests/
 ```

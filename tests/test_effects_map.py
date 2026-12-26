@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import gzip
+import hashlib
 import json
 from importlib.resources import files
 from pathlib import Path
@@ -11,15 +13,17 @@ import pytest
 
 from tests._helpers import ROOT
 from toolgraph.effects.effect_map import (
+    BUNDLED_MAP,
     WITHHELD_EVIDENCE,
     EffectMapError,
     load_effect_map,
+    map_lines,
     safe_text,
     version_order,
 )
 
 FIXTURE = ROOT / "tests" / "fixtures" / "effect-map.jsonl"
-BUNDLED = files("toolgraph.effects").joinpath("data", "effect-map.jsonl")
+BUNDLED = files("toolgraph.effects").joinpath("data", BUNDLED_MAP)
 SCHEMA = json.loads((ROOT / "contracts" / "effect-map.schema.json").read_text(encoding="utf-8"))
 FILES = ("npm", "@demo/server-files")
 
@@ -60,23 +64,69 @@ def test_only_the_wanted_packages_are_loaded():
     assert loaded.versions(("npm", "demo-shell")) == {}
 
 
-@pytest.mark.parametrize("path", [FIXTURE, BUNDLED], ids=["fixture", "bundled"])
-def test_every_line_of_a_shipped_map_is_valid(path):
+def test_the_fixture_map_and_the_schema_agree():
     jsonschema.Draft202012Validator.check_schema(SCHEMA)
+    for line in FIXTURE.read_text(encoding="utf-8").splitlines():
+        jsonschema.Draft202012Validator(SCHEMA).validate(json.loads(line))
+
+
+def test_the_bundled_map_is_whole():
+    """Every record loads, in order, and none is there twice.
+
+    ``scripts/build_effect_map.py`` checks each one against the schema, which
+    takes too long here; a part of them is checked again.
+    """
+    with BUNDLED.open("rb") as handle:
+        records = [json.loads(line) for line in map_lines(handle)]
+    assert len(records) > 500
+    identities = [(r["ecosystem"], r["package"], r["version"]) for r in records]
+    assert len(set(identities)) == len(identities)
+    assert [i[:2] for i in identities] == sorted(i[:2] for i in identities)
+    loaded = load_effect_map(None, {i[:2] for i in identities})
+    assert not loaded.unreadable
+    assert {(*key, v) for key, versions in loaded.records.items() for v in versions} == set(
+        identities
+    )
     validator = jsonschema.Draft202012Validator(SCHEMA)
-    seen, wanted = set(), set()
-    for line in path.read_text(encoding="utf-8").splitlines():
-        record = json.loads(line)
-        validator.validate(record)
-        identity = (record["ecosystem"], record["package"], record["version"])
-        assert identity not in seen
-        seen.add(identity)
-        name = record["package"]
-        if record["ecosystem"] == "npm":
-            wanted.add(("npm", name))
-    with_reader = load_effect_map(None if path is BUNDLED else path, wanted)
-    assert not with_reader.unreadable
-    assert set(with_reader.records) == wanted
+    for record in records[::60]:
+        validator.validate(record | {"tools": record["tools"][:5]})
+
+
+@pytest.mark.parametrize("name", ["map.jsonl", "map.jsonl.gz"])
+def test_the_bytes_decide_whether_a_map_is_compressed(tmp_path, name):
+    plain = FIXTURE.read_bytes()
+    for payload in (plain, gzip.compress(plain)):
+        (tmp_path / name).write_bytes(payload)
+        loaded = load_effect_map(tmp_path / name, {FILES})
+        assert set(loaded.versions(FILES)) == {"1.2.3", "1.10.0"}
+        # Of the file as stored, so it can be compared with `sha256sum`.
+        assert loaded.digest == f"sha256:{hashlib.sha256(payload).hexdigest()}"
+
+
+@pytest.mark.parametrize("lines", [1, 3000], ids=["one line", "many lines"])
+def test_a_small_archive_cannot_unpack_without_limit(tmp_path, monkeypatch, lines):
+    monkeypatch.setattr("toolgraph.effects.effect_map.MAX_RECORD_BYTES", 100_000)
+    monkeypatch.setattr("toolgraph.effects.effect_map.MAX_MAP_BYTES", 1_000_000)
+    size = 30_000_000 // lines
+    payload = gzip.compress((b" " * (size - 1) + b"\n") * lines)
+    assert len(payload) < 100_000
+    (tmp_path / "m.gz").write_bytes(payload)
+    with pytest.raises(EffectMapError, match="size limit"):
+        load_effect_map(tmp_path / "m.gz", {FILES})
+
+
+@pytest.mark.parametrize("damage", ["cut", "changed", "not gzip after the magic"])
+def test_a_damaged_archive_is_one_error(tmp_path, damage):
+    payload = bytearray(gzip.compress(FIXTURE.read_bytes()))
+    if damage == "cut":
+        payload = payload[: len(payload) // 2]
+    elif damage == "changed":
+        payload[-6] ^= 0xFF
+    else:
+        payload = bytearray(b"\x1f\x8bnothing")
+    (tmp_path / "m.gz").write_bytes(bytes(payload))
+    with pytest.raises(EffectMapError, match="damaged gzip"):
+        load_effect_map(tmp_path / "m.gz", {FILES})
 
 
 def test_a_name_inside_another_record_does_not_hide_or_add_one(tmp_path):

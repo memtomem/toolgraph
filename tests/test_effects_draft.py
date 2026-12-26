@@ -96,18 +96,31 @@ def _edges(draft) -> list[tuple[str, str, str]]:
         ("file_write", "$TMPDIR/out dir/x", "file:///$TMPDIR/out%20dir/x"),
         ("file_write", "data/db.json", "file:///$CWD/data/db.json"),
         ("file_write", "<configured>", "configured:///my%20server/file"),
+        ("file_write", "<configured>/log/{path}", "file:///"),
+        ("file_write", "<configured>/log/*", "configured:///my%20server/file"),
+        # A `*` is a name the code makes up: the folder is known.
+        ("file_write", "~/.app/logs/app-*.log", "file:///~/.app/logs"),
+        ("file_write", "$TMPDIR/app-*", "file:///$TMPDIR"),
+        ("file_read", "/*", "file:///"),
+        ("file_read", "~/.app/node_modules/@demo/x/a.js", "file:///~/.app/node_modules"),
         ("net_read", "API.github.com", "https://api.github.com/"),
         ("net_read", "localhost:3000", "https://localhost:3000/"),
         ("net_write", "*", "net:///"),
-        ("net_write", "*.example.com", "net:///"),
+        ("net_write", "*.example.com", "net:///*.example.com"),
+        ("net_write", "127.0.0.1:3000", "https://localhost:3000/"),
+        ("net_write", "[::1]", "https://localhost/"),
+        ("net_write", "h.test/x", "net:///"),
         ("net_write", "<configured>", "configured:///my%20server/host"),
         ("db_read", "<configured>", "configured:///my%20server/database"),
         ("db_write", "*", "database:///"),
         ("exec", "git", "exec:///git"),
         ("exec", "*", "exec:///"),
-        ("exec", "bash", "exec:///"),  # its arguments are commands
-        ("exec", "rm -rf", "exec:///"),
-        ("env_read", "GITHUB_TOKEN", "env:///GITHUB_TOKEN"),
+        ("db_read", "~/.app/history.db", "file:///~/.app/history.db"),
+        ("exec", "/bin/ls", "exec:///ls"),
+        ("exec", "google chrome", "exec:///google%20chrome"),
+        ("exec", "bash", "exec:///bash"),
+        ("exec", "$session = 1", "exec:///"),
+        ("env_read", "GITHUB_TOKEN", "configured:///my%20server/environment"),
         ("env_read", "*", "env:///"),
         # An identity toolgraph refuses falls back to the kind's root.
         ("file_read", "/data/token=abc", "file:///"),
@@ -117,6 +130,26 @@ def test_each_effect_has_one_resource(kind, target, uri):
     drafted = effect_resource(read_target(_effect(kind, target)), "my server")
     assert drafted == uri
     assert normalize_resource_uri(uri) == uri
+    assert containment_identity_error(uri) is None
+
+
+@pytest.mark.parametrize(
+    "kind,target,uri",
+    [
+        ("exec", "bash", "exec:///"),  # its arguments are commands
+        ("exec", "git", "exec:///git"),
+        ("file_write", "~/.app/*.log", "file:///"),
+        ("net_write", "*.example.com", "net:///"),
+    ],
+)
+def test_a_parameter_widens_a_pattern_and_an_interpreter(kind, target, uri):
+    effect = _effect(kind, target).model_copy(update={"param": "p"})
+    assert effect_resource(read_target(effect), "s") == uri
+
+
+def test_a_scoped_server_name_makes_a_valid_identity():
+    uri = effect_resource(read_target(_effect("db_read", "<configured>")), "@demo/db")
+    assert uri == "configured:///~demo%2Fdb/database"
     assert containment_identity_error(uri) is None
 
 
@@ -148,6 +181,19 @@ _PLACES = ServerSpec(
         ("file_read", "~/.ssh/id", "file:///home/me", True),
         ("file_read", "~/.ssh/id", SECRET, False),
         ("file_read", "~/../x", SECRET, True),
+        ("file_read", "~/.app/logs/*.log", "file:///home/me/.app/logs/a.log", True),
+        ("file_read", "~/.app/logs/*.log", "file:///home/me/.app/logs/a.db", False),
+        ("file_read", "~/.app/logs/*.log", SECRET, False),
+        ("file_read", "~/.app/logs/*.log", "file:///data/home/me/.app", True),
+        ("file_read", "~/*", "file:///Users/me/.ssh/id", True),
+        ("file_read", "~/*", SECRET, False),
+        ("file_write", "$TMPDIR/app-*", "file:///tmp/app-1", True),
+        ("file_write", "$TMPDIR/*", "file:///var/folders/a/b/T/x", True),
+        ("file_write", "$TMPDIR/*", "file:///tmp/a/b", True),
+        ("file_write", "$TMPDIR/*", "file:///home/me/a", False),
+        ("file_read", "$OTHER/*", SECRET, True),  # a folder nothing is known about
+        ("file_read", "$CWD/*", "file:///work/repo/a/b", True),
+        ("file_read", "$CWD/*", SECRET, False),
         ("file_read", "$CWD/.env", "file:///work/repo/.env", True),
         ("file_read", "$CWD/.env", "file:///other/.env", False),
         ("file_write", "/x", "file:///", True),
@@ -158,6 +204,10 @@ _PLACES = ServerSpec(
         ("net_read", "api.github.com", "http://API.GITHUB.com/", True),
         ("net_read", "api.github.com", "https://github.com/", False),
         ("net_read", "api.github.com", "net:///", True),
+        ("net_read", "*.github.com", "https://api.github.com/", True),
+        ("net_read", "*.github.com", "https://github.com/", True),
+        ("net_read", "*.github.com", "https://notgithub.com/", False),
+        ("net_read", "localhost:80", "http://127.0.0.1:8080/x", True),
         ("net_write", "*", "https://h.test/?q=1", True),
         ("net_write", "*", SECRET, False),
         ("net_write", "<configured>", "https://db.corp.test/", True),
@@ -166,6 +216,8 @@ _PLACES = ServerSpec(
         ("db_read", "<configured>", "file:///srv/app/a.db", True),
         ("db_read", "<configured>", "file:///data/a.db", False),
         ("db_read", "*", "file:///data/a.db", True),
+        ("db_read", "~/.app/a.db", "file:///home/me/.app/a.db", True),
+        ("db_read", "~/.app/a.db", "postgres://h.test/db", False),
         ("exec", "*", "urn:payroll", True),
         ("exec", "*", "ledger", True),
         ("exec", "git", "file:///srv/app/.env", True),
@@ -348,6 +400,45 @@ def test_a_deny_no_effect_kind_stands_for_is_reported():
     governance = _governance(governed_by={"urn:payroll": ["no"], "urn:open": ["yes"]})
     report = build_draft([_spec()], governance, _demo(FULL), None).report
     assert report["deny_not_matched"] == ["urn:payroll"]
+
+
+def test_files_in_a_folder_the_tool_also_uses_share_its_row():
+    effects = [
+        _effect("file_write", "~/.app"),
+        _effect("file_write", "~/.app/token"),
+        _effect("file_write", "~/.app/logs/*.log"),
+        _effect("file_write", "~/.apple"),
+        _effect("file_read", "~/.app/token"),
+        _effect("file_write", "~/.app/keys/id"),
+    ]
+    governance = _governance(governed_by={"file:///~/.app/keys/id": ["no"]})
+    draft = build_draft([_spec()], governance, _demo(_tool(*effects)), None)
+    assert _edges(draft) == [
+        ("s::t", "READS", "file:///~/.app/token"),
+        ("s::t", "WRITES", "file:///~/.app"),
+        ("s::t", "WRITES", "file:///~/.app/keys/id"),
+        ("s::t", "WRITES", "file:///~/.apple"),
+    ]
+
+
+def test_variables_share_a_row_and_a_governed_one_has_its_own():
+    effects = [_effect("env_read", name) for name in ("HOME", "API_KEY", "DEBUG")]
+    governance = _governance(governed_by={"env:///API_KEY": ["no"]})
+    draft = build_draft([_spec()], governance, _demo(_tool(*effects)), None)
+    assert _edges(draft) == [
+        ("s::t", "READS", "configured:///s/environment"),
+        ("s::t", "READS", "env:///API_KEY"),
+    ]
+    assert "could reach" not in draft.rows[1].provenance.evidence
+
+
+def test_a_working_folder_nothing_names_is_pointed_out():
+    tools = _demo(_tool(_effect("file_read", "$CWD/*")))
+    (server,) = build_draft([_spec()], _governance(), tools, None).report["servers"]
+    assert "cwd: narrows this down" in server["tools"][0]["checks"][0]
+    draft = build_draft([_spec(cwd="/work")], _governance(), tools, None)
+    assert draft.report["servers"][0]["tools"][0]["checks"] == []
+    assert _edges(draft) == [("s::t", "READS", "file:///$CWD")]
 
 
 def test_startup_effects_are_shown_and_never_drafted():
@@ -667,12 +758,19 @@ def test_the_report_for_a_person(project):
     package = "npm:@demo/server-files@1.2.3"
     assert "  tool names: not checked (no graph backend is configured)\n" in text
     assert (
-        "  write_file: partly known; drafted only what leads to a DENY\n"
-        f"      + WRITES {SECRET}  <- DENY\n"
-        f"          {package} dist/index.js:90 (file_write; could reach this resource) "
-        "[effects draft: partial]\n"
-        "      not fully known: a dynamic import was not followed\n"
-        "      known effects: file_write {path}\n"
+        f"\nfs: {package}\n"
+        "  4 tool(s), 3 fully known, 5 row(s)\n"
+        f"  DENY {SECRET} <- 2 tool(s): read_file, write_file\n"
+        f"      read_file: {package} dist/index.js:74 (file_read; could reach this resource) "
+        "[effects draft: complete]\n"
+        "  other resources (tools):\n"
+        "      READS effect:///none (2)\n"
+        "      READS file:/// (1)\n"
+        "  partly known, only rows that lead to a DENY:\n"
+        "      write_file\n"
+        "          why: a dynamic import was not followed\n"
+        "          known effects: file_write {path}\n"
+        "  1 other effect(s) at startup, not drafted\n"
     ) in text
     assert "Nothing is in effect yet." in text
     assert not (project / ".toolgraph").exists()
@@ -686,6 +784,22 @@ def test_the_report_for_a_person(project):
         *("effects", "draft", "--governance", "out.yaml", "--map", str(FIXTURE), "-o", "two.yaml")
     ).exit_code == 0  # fmt: skip
     assert (project / "two.yaml").read_bytes() == first
+
+
+def test_a_long_report_stays_short(project):
+    names = [f"t{i:03}" for i in range(300)]
+    tools = [_tool(_effect("file_read", "{path}"), name=n) for n in names]
+    record = {"ecosystem": "npm", "package": "demo", "version": "1.0.0", "status": "mapped"}
+    (project / "map.jsonl").write_text(json.dumps(record | {"tools": tools}), encoding="utf-8")
+    spec = _spec().model_dump(exclude_defaults=True)
+    (project / "servers.yaml").write_text(yaml.safe_dump({"servers": [spec]}), encoding="utf-8")
+    result = _invoke("effects", "draft", "--map", "map.jsonl", "--output", "out.yaml")
+    assert result.exit_code == 0, result.output
+    assert f"  DENY {SECRET} <- 300 tool(s): t000, t001, t002" in result.stdout
+    assert " … 292 more\n" in result.stdout
+    assert len(result.stdout.splitlines()) < 30
+    drafted = (project / "out.yaml").read_text(encoding="utf-8")
+    assert sum(line.startswith("  - {tool: ") for line in drafted.splitlines()) == 600
 
 
 def test_the_bundled_map_is_the_default(project):

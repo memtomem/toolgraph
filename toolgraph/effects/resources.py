@@ -18,6 +18,7 @@ import posixpath
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from functools import lru_cache
 from urllib.parse import quote, unquote, urlsplit
 
 from toolgraph.effects.effect_map import Effect
@@ -49,7 +50,13 @@ _FAMILY = {
     "exec": "exec",
     "env_read": "env",
 }
-_CONFIGURED_LEAF = {"file": "file", "net": "host", "db": "database", "exec": "program"}
+_CONFIGURED_LEAF = {
+    "file": "file",
+    "net": "host",
+    "db": "database",
+    "exec": "program",
+    "env": "environment",
+}
 
 # Schemes a governed resource may have to count as this kind.
 _FILE_DATABASES = frozenset({"sqlite", "sqlite3", "duckdb"})
@@ -68,17 +75,22 @@ _SCHEMES = {
 }
 KNOWN_SCHEMES = frozenset().union(*_SCHEMES.values())
 
-_HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?::\d{1,5})?")
-_PROGRAM = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,99}")
+_HOST = re.compile(r"(?:\[::1\]|[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)(?::\d{1,5})?")
+_HOST_PATTERN = re.compile(r"[A-Za-z0-9.*_-]*[A-Za-z0-9_-]\.[A-Za-z0-9-]+")
+_PROGRAM = re.compile(r"(?=.{1,100}$)[A-Za-z0-9][A-Za-z0-9._+-]*(?: [A-Za-z0-9][A-Za-z0-9._+-]*)*")
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,199}")
-# A parameter or pattern inside a path. The value may hold `..`, so the fixed
-# part around it promises nothing.
-_PATTERN = re.compile(r"[{}*<>%\x00-\x1f\x7f]")
+# A parameter inside a path. The value may hold `..`, so the fixed part around
+# it promises nothing. (A `*` without a parameter is a name the code makes up,
+# and stays where the path says.)
+_CHOSEN = re.compile(r"[{}<>%\x00-\x1f\x7f]")
 _ANCHOR = re.compile(r"(?:~|\$[A-Za-z_][A-Za-z0-9_]*)(?=/|$)")
+_LOOPBACK = re.compile(r"^(?:127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?=:|$)")
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "0.0.0.0", "::1"})
 # Directories a symbolic start can stand for, or lie in, on a usual system.
 # "*" is any one segment.
 _HOMES = (("home", "*"), ("users", "*"), ("root",))
-_TEMPORARY = (("tmp",), ("var", "tmp"), ("var", "folders"), ("private", "tmp"), ("private", "var"))
+_MAC_TEMPORARY = ("var", "folders", "*", "*", "t")
+_TEMPORARY = (("tmp",), ("var", "tmp"), _MAC_TEMPORARY, ("private", *_MAC_TEMPORARY))
 _ANCHOR_PLACES = {"~": _HOMES, "$HOME": _HOMES, "$TMPDIR": _TEMPORARY}
 # Programs whose arguments are themselves commands or code.
 _INTERPRETERS = frozenset(
@@ -94,7 +106,7 @@ class Target:
 
     ``wide`` means anything of the kind. ``configured`` means one thing that
     the operator's configuration picks. Otherwise ``value`` is the host, path,
-    program or variable name.
+    program or variable name; in a host or a path, ``*`` stands for any text.
     """
 
     family: str
@@ -103,50 +115,82 @@ class Target:
     value: str = ""
 
 
+def is_program_name(text: str) -> bool:
+    """Whether *text* names one program, by its name or its path."""
+    return _PROGRAM.fullmatch(re.split(r"[/\\]", text)[-1]) is not None
+
+
 def read_target(effect: Effect) -> Target:
-    family, raw = _FAMILY[effect.kind], effect.target.strip()
-    wide = Target(family, wide=True)
-    if raw == CONFIGURED:
-        return wide if family == "env" else Target(family, configured=True)
-    if family == "net" and _HOST.fullmatch(raw):
-        value = raw.lower()
-    elif family == "file" and raw and not _PATTERN.search(raw):
-        value = raw.replace("\\", "/")
-    elif (
-        _PROGRAM.fullmatch(raw) and raw.lower() not in _INTERPRETERS
-        if family == "exec"
-        else family == "env" and _ENV_NAME.fullmatch(raw)
-    ):
+    return _read_target(effect.kind, effect.target.strip(), effect.param is not None)
+
+
+@lru_cache(maxsize=4096)
+def _read_target(kind: str, raw: str, has_param: bool) -> Target:
+    family = _FAMILY[kind]
+    if raw == CONFIGURED or (family == "file" and re.match(rf"{CONFIGURED}/[^{{]*$", raw)):
+        return Target(family, wide=family == "env", configured=family != "env")
+    if family == "db" and re.match(r"[~$/]", raw):
+        family = "file"  # a database that is one local file
+    # With a parameter, a pattern is only as narrow as its caller.
+    pattern = "*" in raw and not has_param
+    value = ""
+    if family == "net":
+        if _HOST.fullmatch(raw) or (pattern and _HOST_PATTERN.fullmatch(raw)):
+            value = _LOOPBACK.sub("localhost", raw.lower())
+    elif family == "file":
+        path = raw.replace("\\", "/")
+        if not _CHOSEN.search(path) and (pattern or "*" not in path) and path.strip("*/"):
+            value = path
+    elif family == "exec":
+        program = re.split(r"[/\\]", raw)[-1]
+        # The map writes "*" when a parameter chooses the command. A parameter
+        # beside an interpreter's name says as much.
+        if _PROGRAM.fullmatch(program) and not (has_param and program.lower() in _INTERPRETERS):
+            value = program
+    elif family == "env" and _ENV_NAME.fullmatch(raw):
         value = raw
-    else:
-        return wide
-    target = Target(family, value=value)
-    # A URI toolgraph would store in another form, or refuse as an identity,
-    # must not be drafted; the kind's root always passes.
-    return target if containment_identity_error(_fixed_uri(target)) is None else wide
+    return Target(family, value=value) if value else Target(family, wide=True)
 
 
-def _fixed_uri(target: Target) -> str:
+@lru_cache(maxsize=4096)
+def exact_uri(target: Target) -> str:
+    """The URI of a fixed target; of a path pattern, the folder it is in."""
+    value = target.value
     if target.family == "net":
-        return canonical_for_lookup(f"https://{target.value}/")
-    path = target.value
+        if "*" in value:
+            return ROOTS["net"] + value
+        return canonical_for_lookup(f"https://{value}/")
     if target.family == "file":
-        if not path.startswith("/") and not _ANCHOR.match(path):
-            path = path if re.match(r"[A-Za-z]:/", path) else f"$CWD/{path}"
-        path = quote(path.lstrip("/"), safe="/~$:._-+,=")
-    return canonical_for_lookup(ROOTS[target.family] + path)
+        if not value.startswith("/") and not _ANCHOR.match(value):
+            value = value if re.match(r"[A-Za-z]:/", value) else f"$CWD/{value}"
+        # An identity holds no `@`, which npm scopes have, so such a path is
+        # named by the folder above it too.
+        if cut := re.search(r"[*@]", value):
+            value = value[: cut.start()].rpartition("/")[0]
+        value = quote(value.lstrip("/"), safe="/~$:._-+,=")
+    elif target.family == "exec":
+        value = quote(value, safe="._+-")
+    return canonical_for_lookup(ROOTS[target.family] + value)
 
 
+@lru_cache(maxsize=4096)
 def effect_resource(target: Target, server: str) -> str:
     """The resource *target* itself is drafted on."""
     if target.wide:
         return ROOTS[target.family]
-    if target.configured:
+    if target.configured or target.family == "env":
         # Named after the server: the map cannot say which file, host or
         # database it is, and two servers' configurations are two things.
-        uri = f"configured:///{quote(server, safe='')}/{_CONFIGURED_LEAF[target.family]}"
-        return uri if containment_identity_error(uri) is None else ROOTS[target.family]
-    return _fixed_uri(target)
+        # Variables are settings too: a server reads some on almost every
+        # call, and a row for each name would bury the rows that matter. A
+        # variable the operator governs still gets its own row.
+        name = quote(server.replace("@", "~"), safe="~")
+        uri = f"configured:///{name}/{_CONFIGURED_LEAF[target.family]}"
+    else:
+        uri = exact_uri(target)
+    # A URI toolgraph would store in another form, or refuse as an identity,
+    # must not be drafted; the kind's root always passes.
+    return uri if containment_identity_error(uri) is None else ROOTS[target.family]
 
 
 # --- what the manifest governs -------------------------------------------
@@ -191,6 +235,8 @@ def _parsed(uri: str, *, deny: bool) -> GovernedResource:
         host, path = parts.hostname or "", parts.path
     except ValueError:
         host, path = "", ""
+    if host in _LOOPBACK_HOSTS:
+        host = "localhost"
     return GovernedResource(uri, deny, scheme, host.lower(), _segments(path))
 
 
@@ -268,10 +314,16 @@ def server_places(spec: ServerSpec) -> ServerPlaces:
     )
 
 
-def _related(one: tuple[str, ...], other: tuple[str, ...]) -> bool:
+def _matches(text: str, pattern: str) -> bool:
+    """Equality, where ``*`` in *pattern* stands for any text."""
+    if "*" not in pattern:
+        return text == pattern
+    return re.fullmatch(".*".join(map(re.escape, pattern.split("*"))), text, re.S) is not None
+
+
+def _related(governed: tuple[str, ...], touched: tuple[str, ...]) -> bool:
     """Whether one path is the other or holds it, by whole segments."""
-    size = min(len(one), len(other))
-    return one[:size] == other[:size]
+    return all(map(_matches, governed, touched))
 
 
 def _anchored_related(governed: tuple[str, ...], value: str, places: ServerPlaces) -> bool:
@@ -283,14 +335,14 @@ def _anchored_related(governed: tuple[str, ...], value: str, places: ServerPlace
     if anchor == "$CWD" and places.cwd is not None:
         return _related(governed, places.cwd + _segments(rest))
     suffix = _segments(rest)
-    # The directory in front of the suffix is unknown, so any one will do.
-    if not suffix or any(_related(governed[at:], suffix) for at in range(len(governed))):
+    fronts = [(anchor.casefold(),), *_ANCHOR_PLACES.get(anchor, ())]
+    if any(_related(governed, front + suffix) for front in fronts):
         return True
-    return any(
-        len(governed) <= len(place)
-        and all(want in ("*", got) for want, got in zip(place, governed, strict=False))
-        for place in _ANCHOR_PLACES.get(anchor, ())
-    )
+    if not suffix or not suffix[0].strip("*"):
+        # Nothing but the folder itself narrows this down.
+        return anchor not in _ANCHOR_PLACES
+    # The folder in front is unknown, so any one will do.
+    return any(_related(governed[at:], suffix) for at in range(len(governed)))
 
 
 def _at_configured_place(resource: GovernedResource, places: ServerPlaces) -> bool:
@@ -326,14 +378,16 @@ def reaches(target: Target, resource: GovernedResource, places: ServerPlaces) ->
     if target.family == "exec":
         # The program is known, what it opens is not: the places this server
         # is pointed at are within its reach.
-        return resource.uri == _fixed_uri(target) or _at_configured_place(resource, places)
+        return resource.uri == exact_uri(target) or _at_configured_place(resource, places)
     if not in_kind:
         return False
     if target.family == "net":
-        return resource.host == _parsed(_fixed_uri(target), deny=False).host
+        host = target.value if "*" in target.value else _parsed(exact_uri(target), deny=False).host
+        # `*.example.com` stands for the service, its bare name included.
+        return _matches(resource.host, host) or f"*.{resource.host}" == host
     if target.family == "file":
         return _file_reaches(target.value, resource.path, places)
-    return resource.uri == _fixed_uri(target)
+    return resource.uri == exact_uri(target)
 
 
 def _file_reaches(value: str, governed: tuple[str, ...], places: ServerPlaces) -> bool:

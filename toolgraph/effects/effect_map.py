@@ -12,15 +12,17 @@ are shown or stored.
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import re
-from collections.abc import Iterable
+import zlib
+from collections.abc import Iterable, Iterator
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 from importlib.resources import as_file, files
 from pathlib import Path
-from typing import Literal
+from typing import BinaryIO, Literal
 from urllib.parse import unquote
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -31,8 +33,12 @@ from toolgraph.markdown_display import visible_controls
 from toolgraph.models import refuse_credential_identity
 from toolgraph.redaction import display_path, is_credential_shaped, redact_text
 
-MAX_RECORD_BYTES = 8_000_000
+# Both limits count decompressed bytes, so a small archive cannot unpack into
+# more than a plain map may hold. Lines are read one at a time and never kept.
+MAX_RECORD_BYTES = 16_000_000
 MAX_MAP_BYTES = 512_000_000
+BUNDLED_MAP = "effect-map.jsonl.gz"
+_GZIP_MAGIC = b"\x1f\x8b"
 WITHHELD_EVIDENCE = "evidence withheld"
 _VERSION = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+!_-]{0,99}")
 _MAX_TEXT = 300
@@ -200,29 +206,46 @@ def _may_describe(line: bytes, names: frozenset[str]) -> bool:
     return False
 
 
+def map_lines(handle: BinaryIO) -> Iterator[bytes]:
+    """The map's lines, plain or gzip, within the size limits.
+
+    The first bytes decide, not the file name: a plain map named ``.gz`` and
+    an archive without the suffix both read.
+    """
+    compressed = handle.read(2) == _GZIP_MAGIC
+    handle.seek(0)
+    source = gzip.GzipFile(fileobj=handle, mode="rb") if compressed else handle
+    total = 0
+    try:
+        while line := source.readline(MAX_RECORD_BYTES + 1):
+            total += len(line)
+            if len(line) > MAX_RECORD_BYTES or total > MAX_MAP_BYTES:
+                raise EffectMapError("the effect map exceeds its size limit")
+            yield line
+    except (EOFError, gzip.BadGzipFile, zlib.error):
+        raise EffectMapError("the effect map is a damaged gzip file") from None
+
+
 def load_effect_map(path: Path | None, wanted: Iterable[PackageKey]) -> EffectMap:
     """The *wanted* packages' records from *path*, or from the bundled map.
 
-    The other lines are only hashed, so an error in them goes unseen here; the
+    The other lines are only counted, so an error in them goes unseen here; the
     schema is for whoever publishes a map.
     """
     wanted = frozenset(wanted)
-    bundled = files("toolgraph.effects").joinpath("data", "effect-map.jsonl")
+    bundled = files("toolgraph.effects").joinpath("data", BUNDLED_MAP)
     source = "bundled" if path is None else display_path(path)
     names = frozenset(name for _, name in wanted)
-    digest = hashlib.sha256()
     records: dict[PackageKey, dict[str, PackageRecord]] = {}
     unreadable: set[PackageKey] = set()
-    total = 0
     with (
         as_file(bundled) if path is None else nullcontext(path) as location,
         location.open("rb") as handle,
     ):
-        while line := handle.readline(MAX_RECORD_BYTES + 1):
-            total += len(line)
-            if len(line) > MAX_RECORD_BYTES or total > MAX_MAP_BYTES:
-                raise EffectMapError("the effect map exceeds its size limit")
-            digest.update(line)
+        # Of the file as it is stored, so `sha256sum` gives the same value.
+        digest = hashlib.file_digest(handle, "sha256").hexdigest()
+        handle.seek(0)
+        for line in map_lines(handle):
             if not _may_describe(line, names):
                 continue
             try:
@@ -247,4 +270,4 @@ def load_effect_map(path: Path | None, wanted: Iterable[PackageKey]) -> EffectMa
             records[key][record.version] = record
     for key in unreadable:
         records.pop(key, None)
-    return EffectMap(source, f"sha256:{digest.hexdigest()}", records, frozenset(unreadable))
+    return EffectMap(source, f"sha256:{digest}", records, frozenset(unreadable))

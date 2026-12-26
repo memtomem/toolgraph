@@ -1,0 +1,32 @@
+{
+ "ecosystem": "npm",
+ "package": "@benborla29/mcp-server-mysql",
+ "status": "mapped",
+ "reason": null,
+ "startup": null,
+ "tools": [
+  {
+   "name": "mysql_query",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "db_read",
+     "target": "<configured>",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "db_write",
+     "target": "<configured>",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  }
+ ]
+}

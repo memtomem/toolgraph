@@ -155,3 +155,10 @@ select = ["E", "F", "I", "B", "UP", "SIM", "RUF100"]
 # Typer declares parameters as call defaults (typer.Option / typer.Argument);
 # that is its API, not a bug.
 "toolgraph/cli.py" = ["B008"]
+# Scripts run by path: each puts the mapper's folder on sys.path before it
+# imports from there.
+"effect-mapper/**/*.py" = ["E402"]
+# The sandbox recorder is kept close to how it was run to record the map.
+"effect-mapper/sandbox/*.py" = [
+    "E402", "E501", "E731", "E741", "B007", "B023", "SIM105", "SIM115", "UP031",
+]

@@ -69,6 +69,21 @@ ADR-0018 adds a second problem. DENY is inherited downward, so a row from
    command makes passes ADR-0018's identity rule. A resource copied from the
    manifest is used as it stands: refusing one would lose a DENY.
 
+10. **The map ships inside the package, compressed.** It is
+    `toolgraph/effects/data/effect-map.jsonl.gz`: about 1.3 MB for 45 MB of JSON
+    Lines. A draft therefore needs no network, and a release fixes the map it was
+    tested with. `scripts/build_effect_map.py` is the only writer. It checks every
+    record against the schema and the loader's rules, repairs what is certain,
+    makes a tool partial where it is not, drops the rest, and prints a count for
+    each kind of change. The file is sorted and has no timestamp. Size limits
+    count unpacked bytes while they are read, so an archive cannot unpack without
+    limit. The mapping tools are in `effect-mapper/`, outside the wheel.
+11. **Settings and folders share rows.** In a draft for ten real servers, a row for
+    each variable and each file of a server's own folder hid the rows that matter.
+    Variables share `configured:///<server>/environment`; files share the row of a
+    folder that the same tool uses in the same way. A governed variable or file
+    always keeps its own row.
+
 ## Consequences
 
 - For a pinned server that the map knows, an operator writes agents, grants and
@@ -78,6 +93,9 @@ ADR-0018 adds a second problem. DENY is inherited downward, so a row from
 - A wide tool such as `read_file` shows a violation for each governed resource of
   its kind, also where the server restricts itself. Expected exceptions are the
   answer.
+- `annotation-contradictions` grows. Many tools that say `readOnlyHint: true` also
+  start a browser, write a log or send a usage report. Each is a true WRITES row,
+  and the list is not blocking, but it is long for some servers.
 - Drafted rows go stale when the version in `servers.yaml` changes. Nothing
   detects it; drafting again repairs it.
 - The map covers the package, not the dependency versions chosen at install time.
@@ -93,6 +111,11 @@ ADR-0018 adds a second problem. DENY is inherited downward, so a row from
   widening #319 was parked for.
 - **Give a tool with no effect a `no_effects: true` field.** Honest, but it needs
   a new manifest field and a change in every reader of "mapped".
+- **Download the map, or ship it as its own package.** The map could then change
+  without a release. It would also be a network request, or a second version to
+  pin, in a command whose result people review.
+- **Plain JSON Lines in the wheel.** Easier to compare in a pull request, but 45 MB in
+  the repository for each new map.
 - **Containment edges from `file:///` to each governed file.** Containment is
   inherited downward: the DENY sits on the child and would still not reach a row
   on the parent.
@@ -108,6 +131,9 @@ ADR-0018 adds a second problem. DENY is inherited downward, so a row from
   kind names is listed in the report and does not hold back a wholly known tool.
 - **The ingest check of decision 4** is a new reason to reject a manifest. It
   affects only rows that carry the mark.
+- **WRITES for `exec` and for a server's own housekeeping** (logs, caches, usage
+  reports). A separate mark for housekeeping would shorten
+  `annotation-contradictions`, but the map does not record it.
 - **Trust in the bundled map.** `complete` in the map is enough for strict
   eligibility after ingest. A slower start would treat every record as partly
   known until the map has a track record.

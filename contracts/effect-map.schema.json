@@ -8,7 +8,7 @@
   "required": ["ecosystem", "package", "version", "status", "tools"],
   "properties": {
     "ecosystem": {"type": "string", "enum": ["npm", "pypi"]},
-    "package": {"type": "string", "pattern": "^(@[a-z0-9~-][a-z0-9._~-]*/)?[A-Za-z0-9~-][A-Za-z0-9._~-]*$"},
+    "package": {"type": "string", "pattern": "^(@[a-z0-9_~-][a-z0-9._~-]*/)?[A-Za-z0-9~-][A-Za-z0-9._~-]*$"},
     "version": {
       "description": "One exact published version, never a tag or a range.",
       "type": "string",

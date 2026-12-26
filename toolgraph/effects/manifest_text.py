@@ -8,6 +8,7 @@ is written out afresh instead, without its comments.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import yaml
@@ -23,48 +24,48 @@ class ManifestTextError(ValueError):
     """The complete file cannot be written."""
 
 
-class _Quoted(str):
-    """A string always printed in double quotes, on one line."""
+# The C parser reads a large draft about ten times faster. It only checks and
+# locates here; ingest reads the file with its own loader.
+_Loader: Any = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
-class _Dumper(yaml.SafeDumper):
-    def ignore_aliases(self, data: Any) -> bool:
-        return True
+class _CheckLoader(_Loader):
+    """The fast loader with ingest's refusal of duplicate keys."""
 
 
-_Dumper.add_representer(
-    _Quoted,
-    lambda dumper, value: dumper.represent_scalar("tag:yaml.org,2002:str", str(value), style='"'),
+_CheckLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
+    UniqueKeySafeLoader.yaml_constructors[yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG],
 )
 
 
-def _row_dict(row: DataAccess) -> dict[str, Any]:
-    value: dict[str, Any] = {
-        "tool": _Quoted(row.tool),
-        "resource": _Quoted(row.resource),
-        "mode": row.mode,
-    }
-    if row.provenance is not None:
-        value["provenance"] = {
-            "source": row.provenance.source,
-            "confidence": row.provenance.confidence,
-            "evidence": _Quoted(row.provenance.evidence or ""),
-        }
-    return value
+def _quoted(value: str) -> str:
+    """*value* as a double-quoted YAML scalar on one line."""
+    if value.isascii() and value.isprintable():
+        return json.dumps(value)  # the two formats agree on these characters
+    return yaml.dump(value, Dumper=yaml.SafeDumper, default_style='"', width=float("inf")).strip()
 
 
-def _dump(value: Any) -> str:
-    return yaml.dump(value, Dumper=_Dumper, sort_keys=False, width=float("inf"), allow_unicode=True)
+def _row_text(row: DataAccess) -> str:
+    # One line a row: a fleet drafts hundreds, and a line can be searched,
+    # sorted, compared and deleted.
+    text = f"tool: {_quoted(row.tool)}, resource: {_quoted(row.resource)}, mode: {row.mode}"
+    if (source := row.provenance) is not None:
+        text += (
+            f", provenance: {{source: {source.source}, confidence: {source.confidence}, "
+            f"evidence: {_quoted(source.evidence or '')}}}"
+        )
+    return f"- {{{text}}}"
 
 
 def _block(rows: list[DataAccess], column: int) -> str:
     pad = " " * column
-    lines = [HEADER, *_dump([_row_dict(r) for r in rows]).splitlines()] if rows else []
+    lines = [HEADER, *map(_row_text, rows)] if rows else []
     return "".join(f"{pad}{line}\n" for line in lines)
 
 
 def _parse(text: str) -> dict[str, Any] | None:
-    loader = UniqueKeySafeLoader(text)
+    loader = _CheckLoader(text)
     try:
         value = loader.get_single_data()
     finally:
@@ -74,7 +75,7 @@ def _parse(text: str) -> dict[str, Any] | None:
 
 def _edited(text: str, rows: list[DataAccess], dropped: set[int]) -> str | None:
     """*text* with *rows* first in ``data_access`` and the *dropped* items cut."""
-    root = yaml.compose(text, Loader=yaml.SafeLoader)
+    root = yaml.compose(text, Loader=_Loader)
     lines = text.splitlines(keepends=True)
     if lines and not lines[-1].endswith("\n"):
         lines[-1] += "\n"
@@ -143,10 +144,10 @@ def merge_rows(
         data = _parse(text) or {}
         items = data.get("data_access") or []
         data["data_access"] = [
-            *(_row_dict(row) for row in rows),
+            *(row.model_dump() for row in rows),
             *(item for i, item in enumerate(items) if i not in dropped),
         ]
-        rewritten = _dump(data)
+        rewritten = yaml.safe_dump(data, sort_keys=False, width=float("inf"), allow_unicode=True)
         if not _states(rewritten, expected):
             raise ManifestTextError("the drafted rows could not be merged into the governance file")
         payload = rewritten.encode("utf-8")
