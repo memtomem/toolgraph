@@ -29,6 +29,10 @@ def build_preflight(
         raise ValueError(problem)
     if not run_id:
         raise ValueError("run_id must not be empty")
+    if not agent:
+        raise ValueError("agent must not be empty")
+    if "" in candidates:
+        raise ValueError("candidate must not be empty")
     if problem := selector.profile_error(profile):
         raise ValueError(problem)
 

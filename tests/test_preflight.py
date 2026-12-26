@@ -165,6 +165,38 @@ def test_preflight_hides_quoted_userinfo_in_paths(monkeypatch):
     assert "hunter" not in json.dumps(doc)
 
 
+@pytest.mark.parametrize(
+    ("agent", "candidates", "empty"),
+    [
+        ("", ["alpha::read"], "agent"),
+        ("codex", [""], "candidate"),
+        ("codex", ["alpha::read", ""], "candidate"),
+    ],
+)
+def test_empty_name_is_refused_and_leaves_the_previous_artifact(
+    monkeypatch, tmp_path, agent, candidates, empty
+):
+    _bracket(
+        monkeypatch,
+        {
+            "agent": "codex",
+            "agent_found": True,
+            "profile": "review",
+            "eligible": [],
+            "rejected": [{"candidate": "", "tool_key": None, "reason": "TOOL_NOT_FOUND"}],
+        },
+    )
+    out = tmp_path / "preflight.json"
+    out.write_text("previous")
+    result = CliRunner().invoke(
+        cli.app, ["preflight", agent, *candidates, "--run-id", "r", "--output", str(out)]
+    )
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr == f"ERROR: {empty} must not be empty\n"
+    assert out.read_text() == "previous"
+
+
 def test_redaction_removes_fragment_and_preserves_surrounding_text():
     assert redact("x (mcp://user:pw@CaseHost:8080/r?a=b#frag) y") == ("x (mcp://CaseHost:8080/r) y")
 
