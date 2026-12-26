@@ -8,6 +8,7 @@ the same schema without importing Toolgraph Python code.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
@@ -23,6 +24,9 @@ from toolgraph.graph.store import GraphReader, RuntimeGraphStore
 
 SCHEMA_VERSION = 1
 KIND = "toolgraph.policy-bundle"
+# `qualifiedToolKey` in contracts/policy-bundle.schema.json. The graph accepts
+# more: a single colon inside a name, and an empty name.
+_TOOL_KEY = re.compile(r"[^:]+::[^:]+")
 
 
 class PolicyBundleError(RuntimeError):
@@ -149,6 +153,16 @@ def build_policy_bundle(
         }
 
     compiled = queries.with_graph_state(fetch, strict=True, state_reader=reader.state)
+    # After the bracket: a catalog read while the graph changed was retried, so
+    # these keys are in the graph. ``fetch`` refused a credential-shaped one.
+    unpublishable = [
+        row["tool_key"] for row in compiled["contracts"] if not _TOOL_KEY.fullmatch(row["tool_key"])
+    ]
+    if unpublishable:
+        raise PolicyBundleError(
+            "a published tool key cannot hold a single colon or an empty name: "
+            + ", ".join(map(repr, unpublishable))
+        )
     graph_state = compiled["graph_state"]
     if not isinstance(graph_state.get("instance_id"), str) or not graph_state["instance_id"]:
         raise PolicyBundleError("graph has no instance id — run init-schema before compiling")

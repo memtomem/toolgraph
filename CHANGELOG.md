@@ -50,6 +50,13 @@ All notable changes to Toolgraph are documented here.
   also start that line with `ERROR: backend unavailable:`, like the other graph
   commands. Exit codes are unchanged. With a `neo4j://` URI, a log line from
   the driver can still precede the `ERROR:` line (#328).
+- `policy compile` no longer writes a tool key that the bundle schema refuses
+  (#330). A key with a single colon inside a name (`a::x:y`) or with an empty
+  name was written as it was, with exit 0, and memtomem-stm refuses a whole
+  bundle that holds one. The command now exits 1 with an `ERROR:` line that lists
+  the keys, subject to the usual redaction, and leaves the previous bundle in
+  place. The README says what has to change. `preflight` still writes such a key
+  (#332).
 - Two different tools can no longer share one tool key (#325). `a` + `:b` and
   `a:` + `b` both joined to `a:::b`, so the two were stored as one tool, and a
   grant or policy written for one applied to both. A server name that ends with
