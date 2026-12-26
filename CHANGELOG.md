@@ -48,8 +48,16 @@ All notable changes to Toolgraph are documented here.
   are now joined with spaces. `preflight`, `control-preflight`,
   `policy impact`, `policy check`, `policy compile` and `policy review-plan`
   also start that line with `ERROR: backend unavailable:`, like the other graph
-  commands. Exit codes are unchanged. With a `neo4j://` URI, a log line from
-  the driver can still precede the `ERROR:` line (#328).
+  commands. Exit codes are unchanged.
+- With a `neo4j://` URI and no reachable server, the CLI no longer prints the
+  Neo4j driver's log line `Unable to retrieve routing information` before the
+  `ERROR:` line that says the same (#328). Only that record is dropped, and only
+  where the CLI printed it for want of a log handler; other driver records,
+  such as the warning that a transaction will be retried, are still printed. In
+  a few cases the final error does not repeat the dropped text: a strict read
+  that reports its query's own error or a reset instead, and a host for which
+  the driver finds no address (a link-local IPv6 address with a zone id), where
+  the driver fails with an unrelated `ValueError`.
 - `policy compile` no longer writes a tool key that the bundle schema refuses
   (#330). A key with a single colon inside a name (`a::x:y`) or with an empty
   name was written as it was, with exit 0, and memtomem-stm refuses a whole

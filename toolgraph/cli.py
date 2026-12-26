@@ -248,7 +248,9 @@ def main(
     del version
     # The CLI configures no log handler, so a library's record (the MCP SDK
     # client's, during crawl) reaches Python's last-resort handler with its
-    # full traceback. Filter that handler first: loading .env can log too.
+    # full traceback, and the Neo4j driver's routing-failure record would
+    # normally repeat the ERROR line. Filter that handler first: loading .env
+    # can log too.
     log_safety.install_on_last_resort()
     config.load_dotenv_file()
     if config_path is not None:
