@@ -50,6 +50,28 @@ All notable changes to Toolgraph are documented here.
   also start that line with `ERROR: backend unavailable:`, like the other graph
   commands. Exit codes are unchanged. With a `neo4j://` URI, a log line from
   the driver can still precede the `ERROR:` line (#328).
+- Two different tools can no longer share one tool key (#325). `a` + `:b` and
+  `a:` + `b` both joined to `a:::b`, so the two were stored as one tool, and a
+  grant or policy written for one applied to both. A server name that ends with
+  `:` is now refused: in `servers.yaml` the file is rejected, and a server that
+  reports such a name fails its crawl while the others load. Set another
+  `name:` for it. Tool names are not restricted further.
+
+  **Upgrading:** this affects a graph that ever crawled a server whose name ends
+  with `:`, even if that server was retired since; its tool keys contain `:::`.
+  Toolgraph cannot tell which tool an entry on such a key was meant for, and
+  re-ingesting an unchanged manifest can turn a `DENY` into an `ALLOW`. Do not
+  rely on decisions about these tools until the last step is done:
+  1. If the server is still in use, give it a `name:` that no server in the graph
+     or the manifest has used. Crawl with every server succeeding.
+  2. Remove every manifest entry that names such a key, or one of its tools by
+     bare name, from `grants`, `data_access`, `governed_by`, `governed_tools` and
+     `expected_exceptions`. Then write new entries, with full keys, only for
+     tools a server exposes now, each grant together with the `DENY` that
+     covers it.
+  3. Re-ingest, and check the decisions with `check-access`. `--strict-drift`
+     does not report an entry left on the old key while another server exposes
+     that key.
 
 ## 0.5.0 - 2026-12-13
 

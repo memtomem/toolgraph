@@ -57,7 +57,8 @@ toolgraph crawl --servers servers.yaml
 `servers: []` means "no servers" and, by default, retires every crawled
 server (`--no-prune` keeps them); authored governance is never deleted by
 a crawl. A blank file or one without the key is rejected before any server
-is contacted.
+is contacted. A server name cannot contain `::` or end with `:`; set `name:`
+for a server that reports such a name.
 
 The quickstart's server entry sets `cwd: "."`. A stdio server starts in its
 `cwd`, and a relative `cwd` is read against the directory holding

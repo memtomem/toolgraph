@@ -878,7 +878,8 @@ The other commands have no MCP tool: `example init`, `init`, `init-schema`,
   `servers.yaml`, so `cwd: "."` lets relative `args` work from anywhere. The
   quickstart's `servers.yaml` sets it. `cwd` is refused on HTTP and SSE
   servers and as a Windows drive-relative path (`C:foo`), and it is never
-  stored in the graph.
+  stored in the graph. A server name cannot contain `::` or end with `:`; set
+  `name:` for a server that reports such a name.
 - `governance.yaml` — authored agents, policies, `CAN_CALL` grants, `READS/WRITES`
   data access, `GOVERNED_BY` mappings, and `expected_exceptions` for intentional
   DENY-zone reach. Per-edge `provenance` is optional everywhere. See `examples/`.
