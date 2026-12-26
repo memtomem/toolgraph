@@ -87,8 +87,8 @@
   "$defs": {
     "qualifiedToolKey": {
       "type": "string",
-      "pattern": "^[^:]+::[^:]+$",
-      "description": "Server-qualified tool key '<server>::<tool>' (toolgraph schema.py tool_key)."
+      "pattern": "^:?[^:]+(?::[^:]+)*::(?::|:?[^:]+(?::[^:]+)*:?)$",
+      "description": "Server-qualified tool key '<server>::<tool>' (toolgraph schema.py tool_key). The first '::' is the delimiter. Neither name is empty or holds '::', and the server name does not end with ':'. A single ':' inside a name is allowed here; policy-bundle.schema.json does not allow it."
     },
     "rejectedRow": {
       "type": "object",

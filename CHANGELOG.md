@@ -55,8 +55,8 @@ All notable changes to Toolgraph are documented here.
   name was written as it was, with exit 0, and memtomem-stm refuses a whole
   bundle that holds one. The command now exits 1 with an `ERROR:` line that lists
   the keys, subject to the usual redaction, and leaves the previous bundle in
-  place. The README says what has to change. `preflight` still writes such a key
-  (#332).
+  place. The README says what has to change. `preflight` treats these keys
+  differently (#332, below).
 - Two different tools can no longer share one tool key (#325). `a` + `:b` and
   `a:` + `b` both joined to `a:::b`, so the two were stored as one tool, and a
   grant or policy written for one applied to both. A server name that ends with
@@ -84,6 +84,14 @@ All notable changes to Toolgraph are documented here.
   own schema does not allow, and exited 0. It now prints an `ERROR:` line that
   says which one is empty, exits 1 and writes nothing. One empty candidate
   refuses the whole request, also when the agent is unknown.
+- A `preflight` artifact now matches its schema for every tool key (#332). The
+  schema did not allow a key with a single colon inside a name (`a::x:y`),
+  which `preflight` has always written; it does now, and `schema_version` stays
+  1. A consumer that validates against its own copy of
+  `contracts/preflight.schema.json` needs the new copy to accept such a key. A
+  key with an empty name, or with a second `::` left in the graph by an older
+  release, is now refused: `preflight` prints an `ERROR:` line that lists the
+  keys, subject to the usual redaction, exits 1 and writes nothing.
 
 ## 0.5.0 - 2026-12-13
 

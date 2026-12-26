@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 
 from toolgraph.artifact_safety import redact as redact
@@ -11,6 +12,10 @@ from toolgraph.graph import queries, selector
 
 SCHEMA_VERSION = 1
 KIND = "toolgraph.preflight"
+# `qualifiedToolKey` in contracts/preflight.schema.json: every key `tool_key`
+# builds from two non-empty names. The graph also holds keys with an empty name,
+# and one crawled by 0.5.0 or older can hold a second "::" (`a::::b`).
+_TOOL_KEY = re.compile(r":?[^:]+(?::[^:]+)*::(?::|:?[^:]+(?::[^:]+)*:?)")
 
 
 def build_preflight(
@@ -77,4 +82,19 @@ def build_preflight(
         "features": verdict.get("features", []),
     }
     artifact["decision"] = decision
-    return safe_artifact(artifact)
+    artifact = safe_artifact(artifact)
+    # After safe_artifact, which refuses a credential-shaped key without showing it.
+    _refuse_unpublishable_keys(artifact)
+    return artifact
+
+
+def _refuse_unpublishable_keys(artifact: dict) -> None:
+    keys = set(artifact["eligible"])
+    for row in artifact["rejected"]:
+        keys.update(row.get("candidates", ()))
+        if row.get("tool_key") is not None:
+            keys.add(row["tool_key"])
+    if bad := sorted(key for key in keys if not _TOOL_KEY.fullmatch(key)):
+        raise ValueError(
+            "a tool key needs one '::' between two non-empty names: " + ", ".join(map(repr, bad))
+        )
