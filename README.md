@@ -332,6 +332,14 @@ text, such as an exception reason, a URI ends at whitespace or `)`, so a
 query or fragment holding `)` (`https://h/r?k=a)b`) still shows what follows
 the `)`. Pass
 `--features` only when the consumer needs the full selector feature rows.
+
+The preflight schema allows a single colon inside a server or tool name
+(`a::x:y`); the bundle schema does not, so `policy compile` refuses a key that
+`preflight` accepts. When the verdict would name a tool whose key has an empty
+name, or a second `::` left by an older release, `preflight` exits 1, lists the
+keys on the `ERROR:` line, subject to the usual redaction, and writes nothing. For
+a known agent, a candidate that matches no tool is still a `TOOL_NOT_FOUND` row.
+
 With `--out` the artifact is written privately and atomically, and the command
 prints a result envelope carrying `artifact_digest` — the SHA-256 of the exact
 file bytes in the ecosystem's `sha256:<hex>` form, so a run report can record
