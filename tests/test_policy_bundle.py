@@ -513,7 +513,8 @@ def test_uri_identities_keep_opposite_decisions_in_a_preflight(backend_graph, tm
         run_id=agent,
         include_features=True,
     )
-    assert doc["run_id"] == agent and doc["eligible"] == [keys[0]]
+    assert doc["agent"] == doc["run_id"] == agent
+    assert doc["eligible"] == [keys[0]]
     assert doc["rejected"][0]["tool_key"] == keys[1]
     output = tmp_path / "artifact.json"
     atomic_write_private(output, canonical_json_bytes(doc))
