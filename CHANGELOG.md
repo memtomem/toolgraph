@@ -79,6 +79,10 @@ All notable changes to Toolgraph are documented here.
   3. Re-ingest, and check the decisions with `check-access`. `--strict-drift`
      does not report an entry left on the old key while another server exposes
      that key.
+- `preflight` refuses an empty agent and an empty candidate (#332). It wrote an
+  artifact with `"agent": ""` or `"candidate": ""`, which its own schema does
+  not allow, and exited 0. It now prints an `ERROR:` line that says which one is
+  empty, exits 1 and writes nothing.
 
 ## 0.5.0 - 2026-12-13
 
