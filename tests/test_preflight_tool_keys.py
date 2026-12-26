@@ -87,14 +87,15 @@ def test_a_key_with_an_empty_name_is_refused(backend_graph, server, tool, key, d
     assert str(raised.value) == f"{REFUSAL}{key!r}"
 
 
-def test_an_ambiguous_key_with_an_empty_name_is_refused(backend_graph):
+def test_an_ambiguous_key_with_an_empty_name_is_refused(backend_graph, tmp_path):
     _govern(("", "b"), ("other", "b"))
     with pytest.raises(ValueError) as raised:
         _preflight("b")
     assert str(raised.value) == f"{REFUSAL}'::b'"
+    assert _run_cli(tmp_path / "out.json", "b").stderr == f"ERROR: {REFUSAL}'::b'\n"
 
 
-def test_a_key_an_older_release_stored_is_refused(backend_graph):
+def test_a_key_an_older_release_stored_is_refused(backend_graph, tmp_path):
     # Server "a:" with tool ":b", before #325 refused such a server name.
     _govern(("a", "b"))
     with driver.session() as s:
@@ -102,6 +103,8 @@ def test_a_key_an_older_release_stored_is_refused(backend_graph):
     with pytest.raises(ValueError) as raised:
         _preflight("a::::b")
     assert str(raised.value) == f"{REFUSAL}'a::::b'"
+    result = _run_cli(tmp_path / "out.json", "a::::b")
+    assert result.stderr == f"ERROR: {REFUSAL}'a::::b'\n"
 
 
 def test_a_candidate_that_matches_no_tool_is_not_refused(backend_graph):
@@ -147,6 +150,7 @@ def test_a_joined_key_shaped_like_a_credential_is_refused_unseen(backend_graph, 
     # The bare name passes the input check; only the joined key is refused.
     bare = "//user:hunter2@host"
     _govern(("ok", "fine"))
+    assert _preflight(bare)["rejected"][0]["reason"] == "TOOL_NOT_FOUND"
     with driver.session() as s:
         s.run("CREATE (:Tool {key: $key, server: '', name: $name})", key=f"::{bare}", name=bare)
     with pytest.raises(ValueError) as raised:
