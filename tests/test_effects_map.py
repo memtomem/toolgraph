@@ -14,6 +14,8 @@ import pytest
 from tests._helpers import ROOT
 from toolgraph.effects.effect_map import (
     BUNDLED_MAP,
+    UNCHECKED_INDEX,
+    UNCHECKED_MAP,
     WITHHELD_EVIDENCE,
     EffectMapError,
     load_effect_map,
@@ -90,6 +92,103 @@ def test_the_bundled_map_is_whole():
     validator = jsonschema.Draft202012Validator(SCHEMA)
     for record in records[::60]:
         validator.validate(record | {"tools": record["tools"][:5]})
+
+
+def _keys(path) -> list[tuple[str, str]]:
+    with path.open("rb") as handle:
+        return [(r["ecosystem"], r["package"]) for r in map(json.loads, map_lines(handle))]
+
+
+def test_the_unchecked_map_is_whole_and_claims_nothing():
+    data = files("toolgraph.effects").joinpath("data")
+    checked = set(_keys(BUNDLED))
+    with data.joinpath(UNCHECKED_MAP).open("rb") as handle:
+        records = [json.loads(line) for line in map_lines(handle)]
+    keys = [(r["ecosystem"], r["package"]) for r in records]
+    assert len(keys) > 5000
+    assert keys == sorted(set(keys))
+    assert not checked & set(keys)
+    for record in records:
+        assert record["status"] == "mapped" or record["reason"]
+        assert all(tool["coverage"] != "complete" for tool in record["tools"])
+    validator = jsonschema.Draft202012Validator(SCHEMA)
+    for record in records[::200]:
+        validator.validate(record | {"tools": record["tools"][:5]})
+    # The index finds the first, the last and some in between.
+    wanted = {keys[0], keys[-1], *keys[:: len(keys) // 40]}
+    loaded = load_effect_map(None, wanted)
+    assert (loaded.records.keys(), loaded.unchecked, loaded.unreadable) == (wanted, wanted, set())
+
+
+def test_the_unchecked_map_answers_only_where_the_checked_one_is_silent():
+    known, more = _keys(BUNDLED)[0], _keys(files("toolgraph.effects") / "data" / UNCHECKED_MAP)[0]
+    absent = [("npm", "0"), ("npm", "zzzz-no-such-package"), ("pypi", "no-such")]
+    loaded = load_effect_map(None, [known, more, *absent])
+    assert loaded.records.keys() == {known, more}
+    assert loaded.unchecked == {more}
+    assert loaded.unchecked_digest
+    alone = load_effect_map(None, [known])
+    assert (alone.unchecked, alone.unchecked_digest) == (set(), None)
+
+
+@pytest.fixture
+def tiers(tmp_path, monkeypatch):
+    """Bundled files made for one test: ``tiers(checked=[...], unchecked=[...])``."""
+
+    def write(checked: list, unchecked: list) -> None:
+        data = tmp_path / "data"
+        data.mkdir(exist_ok=True)
+        _write(data / BUNDLED_MAP, *checked)
+        payload = b"".join(
+            gzip.compress(json.dumps(record).encode() + b"\n") for record in unchecked
+        )
+        (data / UNCHECKED_MAP).write_bytes(payload)
+        at, blocks = 0, []
+        for record in unchecked:
+            blocks.append([record["ecosystem"], record["package"], at])
+            at += len(gzip.compress(json.dumps(record).encode() + b"\n"))
+        digest = f"sha256:{hashlib.sha256(payload).hexdigest()}"
+        index = {"schema_version": 1, "digest": digest, "blocks": blocks}
+        (data / UNCHECKED_INDEX).write_text(json.dumps(index), encoding="utf-8")
+
+    monkeypatch.setattr("toolgraph.effects.effect_map.files", lambda _: tmp_path)
+    return write
+
+
+@pytest.mark.parametrize(
+    "checked", [_record(status="unknown", reason="minified"), _record(status="broken")]
+)
+def test_any_record_in_the_checked_map_keeps_the_other_out(tiers, checked):
+    tiers([checked], [_record(tools=[_tool()], version="2.0.0")])
+    loaded = load_effect_map(None, {("npm", "demo")})
+    assert "2.0.0" not in loaded.versions(("npm", "demo"))
+    assert not loaded.unchecked
+
+
+def test_a_block_is_opened_only_for_a_wanted_package(tiers, tmp_path):
+    tiers([], [_record(package=name) for name in ("a", "c", "e")])
+    path = tmp_path / "data" / UNCHECKED_MAP
+    one = len(gzip.compress(json.dumps(_record(package="a")).encode() + b"\n"))
+    broken = path.read_bytes()[: one + 12] + b"x" * 5 + path.read_bytes()[one + 17 :]
+    path.write_bytes(broken)
+    index = tmp_path / "data" / UNCHECKED_INDEX
+    value = json.loads(index.read_text(encoding="utf-8"))
+    value["digest"] = f"sha256:{hashlib.sha256(broken).hexdigest()}"
+    index.write_text(json.dumps(value), encoding="utf-8")
+    assert load_effect_map(None, {("npm", "e"), ("npm", "a")}).unchecked == {
+        ("npm", "a"),
+        ("npm", "e"),
+    }
+    with pytest.raises(EffectMapError):
+        load_effect_map(None, {("npm", "d")})  # would be in the block of `c`
+
+
+@pytest.mark.parametrize("index", ["", "{}", '{"digest": "sha256:0", "blocks": []}', "[]"])
+def test_an_index_of_another_map_is_refused(tiers, tmp_path, index):
+    tiers([], [_record()])
+    (tmp_path / "data" / UNCHECKED_INDEX).write_text(index, encoding="utf-8")
+    with pytest.raises(EffectMapError, match="do not belong together"):
+        load_effect_map(None, {("npm", "demo")})
 
 
 @pytest.mark.parametrize("name", ["map.jsonl", "map.jsonl.gz"])

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Check an effect map and write it as the bundled ``effect-map.jsonl.gz``.
+"""Check an effect map and write it as a bundled file.
 
     uv run python scripts/build_effect_map.py merged.jsonl
     uv run python scripts/build_effect_map.py merged.jsonl --output my-map.jsonl.gz
+    uv run python scripts/build_effect_map.py --unchecked static*.jsonl
 
 Input is JSON Lines, plain or gzip. Every record is checked against
 ``contracts/effect-map.schema.json`` and by the loader's own rules. What those
@@ -11,6 +12,12 @@ it is not (a tool goes from complete to partial, never the other way), and
 dropped last. Every change is counted by rule and printed; ``--list`` prints
 each one. The output is sorted and has no timestamp, so the same input gives
 the same file with the same Python.
+
+``--unchecked`` writes the second tier, from records no reader has checked. No
+tool in it is complete. It leaves out what a draft does not need (variables,
+memory-only state, startup, notes, archive digests), leaves out packages the bundled
+checked map already has, so build that one first, and writes an index beside
+the map.
 """
 
 from __future__ import annotations
@@ -32,11 +39,15 @@ from toolgraph.effects.effect_map import (
     BUNDLED_MAP,
     LOCAL_STATE,
     MODES,
+    UNCHECKED,
+    UNCHECKED_MAP,
     WITHHELD_EVIDENCE,
     EffectMapError,
+    PackageKey,
     PackageRecord,
     load_effect_map,
     map_lines,
+    read_indexed,
     version_order,
 )
 from toolgraph.effects.launch import normalize_package
@@ -44,7 +55,14 @@ from toolgraph.effects.resources import is_program_name
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = ROOT / "contracts" / "effect-map.schema.json"
-DEFAULT_OUTPUT = ROOT / "toolgraph" / "effects" / "data" / BUNDLED_MAP
+DATA = ROOT / "toolgraph" / "effects" / "data"
+# Raw bytes in a block of the unchecked tier: reading one package costs one.
+BLOCK = 512_000
+MAX_UNCHECKED_RECORD = 150_000
+MAX_GAPS = 2
+MAX_GAP_TEXT = 200
+_AT_LINE = re.compile(r" at [^ ]+:\d+(?::\d+)?$")
+TRIMMED = "some effects were left out for size"
 UNREAD_PROGRAM = "starts a program whose name was not read"
 _FIXED_HOST = re.compile(r"(.+):(?:undefined|nan|null)", re.IGNORECASE)
 _NO_SLASH = re.compile(r"(\$(?:TMPDIR|CWD|HOME))(?=[*])")
@@ -194,56 +212,224 @@ def build(source: Path) -> tuple[list[dict], Build, int]:
     return records, state, seen
 
 
+# --- the unchecked tier ----------------------------------------------------
+
+
+def _openness(effect: dict) -> tuple[bool, bool, bool]:
+    """Sorts first the effects that reach the most, which a DENY is likeliest to meet."""
+    target = effect.get("target")
+    return (target not in ("*", "{path}"), target != "<configured>", effect.get("kind") != "exec")
+
+
+def slim(record: dict, state: Build) -> dict:
+    """*record* with only what a draft uses, and no tool complete."""
+
+    def effects_of(raw: object) -> object:
+        if not isinstance(raw, list):
+            return raw  # the schema check reports it
+        kept: dict[str, dict] = {}
+        for effect in raw:
+            if not isinstance(effect, dict):
+                return raw
+            if effect.get("kind") in ("env_read", LOCAL_STATE):
+                state.changes[f"left out: {effect['kind']} effects"] += 1
+                continue
+            if effect.get("note"):
+                state.changes["left out: notes"] += 1
+            slimmed = {k: v for k, v in effect.items() if k != "note" and v is not None}
+            key = json.dumps([slimmed.get(name) for name in ("kind", "target", "param")])
+            if key in kept:
+                state.changes["left out: the same effect at another line"] += 1
+            kept.setdefault(key, slimmed)
+        return list(kept.values())
+
+    record = {k: v for k, v in record.items() if k not in ("integrity", "weekly_downloads")}
+    # As merge.py does for the checked map: the analyser often takes what a call
+    # does for startup and the reverse, and a draft never makes a row from it.
+    state.changes["left out: effects at startup"] += len(record.get("startup") or [])
+    record["startup"] = []
+    tools = []
+    for tool in record.get("tools") or []:
+        if not isinstance(tool, dict):
+            continue
+        # The line a gap is at says nothing to someone reading a draft.
+        gaps = [_AT_LINE.sub("", str(gap))[:MAX_GAP_TEXT] for gap in tool.get("gaps") or []]
+        gaps = list(dict.fromkeys(gaps))
+        state.changes["left out: gaps after the second"] += max(0, len(gaps) - MAX_GAPS)
+        gaps = gaps[:MAX_GAPS]
+        coverage = tool.get("coverage")
+        if coverage == "complete":
+            state.changes["made partial: no reader has checked it"] += 1
+            coverage, gaps = "partial", gaps or [UNCHECKED]
+        tools.append(
+            tool | {"coverage": coverage, "gaps": gaps, "effects": effects_of(tool.get("effects"))}
+        )
+    return record | {"tools": tools}
+
+
+def trim(record: dict, state: Build) -> dict:
+    """A very large record with fewer effects per tool, the widest ones kept."""
+    if len(_line(record)) <= MAX_UNCHECKED_RECORD:
+        return record
+    place = f"{record['package']}@{record['version']}"
+    for most in (40, 10, 3):
+        for tool in record["tools"]:
+            if (extra := len(tool["effects"]) - most) > 0:
+                state.changes["left out: effects of very large records"] += extra
+                tool["effects"] = sorted(tool["effects"], key=_openness)[:most]
+                tool["gaps"] = [*tool["gaps"][: MAX_GAPS - 1], TRIMMED]
+        if len(_line(record)) <= MAX_UNCHECKED_RECORD:
+            state.note("trimmed: a very large record", place)
+            return record
+    state.note("tools left out: a record too large even when trimmed", place)
+    return record | {"status": "unknown", "reason": "too large to keep", "tools": []}
+
+
+def build_unchecked(sources: list[Path], checked: set[PackageKey]) -> tuple[list[dict], Build, int]:
+    state, seen = Build(), 0
+    kept: dict[PackageKey, dict] = {}
+    for source in sources:
+        with source.open("rb") as handle:
+            for line in map_lines(handle):
+                if not line.strip():
+                    continue
+                seen += 1
+                try:
+                    value = json.loads(line)
+                    where = (
+                        value["ecosystem"],
+                        normalize_package(value["ecosystem"], value["package"]),
+                    )
+                except (ValueError, KeyError, TypeError):
+                    # Also the last line of a file that is still being written.
+                    state.note("dropped line: not a record", f"{source.name}, line {seen}")
+                    continue
+                if where in checked:
+                    state.note("left out: packages the checked map has", value["package"])
+                    continue
+                record = state.record(slim(value, state))
+                if record is None:
+                    continue
+                record = trim(record, state)
+                key = _identity(record)[:2]
+                if (other := kept.get(key)) is not None:
+                    record = _better(other, record, state)
+                kept[key] = record
+    return sorted(kept.values(), key=lambda r: _identity(r)[:2]), state, seen
+
+
+def _better(one: dict, other: dict, state: Build) -> dict:
+    """The record to keep of two for one package."""
+    if one == other:
+        state.note("left out: the same record twice", one["package"])
+        return one
+    if one["version"] != other["version"]:
+        state.note("left out: an older version of the same package", one["package"])
+        return max(one, other, key=lambda r: version_order(r["version"]))
+    # Two runs of the analyser on the same code; a time limit can cut one short.
+    # Every tool here is partial, so the longer answer can only reject more.
+    state.note("left out: the shorter of two answers for one version", one["package"])
+    return max(one, other, key=lambda r: (r["status"] == "mapped", len(_line(r))))
+
+
+# --- output ----------------------------------------------------------------
+
+
+def _line(record: dict) -> bytes:
+    return json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
+
+
 def encode(records: list[dict]) -> bytes:
     """Gzip bytes with no file name and no time in the header."""
     buffer = io.BytesIO()
     with gzip.GzipFile(filename="", mode="wb", fileobj=buffer, compresslevel=9, mtime=0) as out:
         for record in records:
-            line = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
-            out.write(line.encode("utf-8") + b"\n")
+            out.write(_line(record))
     return buffer.getvalue()
+
+
+def encode_blocks(records: list[dict]) -> tuple[bytes, bytes]:
+    """The map as gzip blocks, which any gzip reader reads as one file, and its index."""
+    payload, index = b"", []
+    block: list[dict] = []
+    size = 0
+    for number, record in enumerate(records):
+        block.append(record)
+        size += len(_line(record))
+        last = number + 1 == len(records)
+        # A package never spans two blocks: the index names each block's first.
+        if last or (size >= BLOCK and _identity(record)[:2] != _identity(records[number + 1])[:2]):
+            index.append([*_identity(block[0])[:2], len(payload)])
+            payload += encode(block)
+            block, size = [], 0
+    lines = {"schema_version": 1, "digest": sha256_prefixed(payload), "blocks": index}
+    return payload, json.dumps(lines, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
+
+
+def report(records: list[dict], state: Build, seen: int, payload: bytes, *, full: bool) -> None:
+    tools = [tool for record in records for tool in record["tools"]]
+    coverage = Counter(tool["coverage"] for tool in tools)
+    print(f"read {seen} record(s), wrote {len(records)}")
+    print(f"  packages: {dict(Counter(record['status'] for record in records))}")
+    print(f"  tools: {len(tools)} {dict(coverage)}")
+    print(f"  {len(payload)} bytes, {sha256_prefixed(payload)}")
+    changes = +state.changes
+    print("changes:" if changes else "changes: none")
+    for rule, count in changes.most_common():
+        places = list(dict.fromkeys(state.places[rule]))
+        print(f"  {count:6} {rule}")
+        for place in places if full else places[:3]:
+            print(f"           {place}")
+        if not full and len(places) > 3:
+            print(f"           … {len(places) - 3} more (--list)")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("source", type=Path, help="JSON Lines map, plain or gzip")
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("source", type=Path, nargs="+", help="JSON Lines maps, plain or gzip")
+    parser.add_argument("--unchecked", action="store_true", help="write the second tier")
+    parser.add_argument("--output", type=Path, help="default: the bundled file")
     parser.add_argument("--list", action="store_true", help="print every change, not only counts")
     args = parser.parse_args()
+    if not args.unchecked and len(args.source) > 1:
+        parser.error("only --unchecked takes more than one source")
+    output = args.output or DATA / (UNCHECKED_MAP if args.unchecked else BUNDLED_MAP)
     try:
-        records, state, seen = build(args.source)
+        if args.unchecked:
+            records, state, seen = build_unchecked(args.source, checked_packages())
+        else:
+            records, state, seen = build(args.source[0])
     except (EffectMapError, json.JSONDecodeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     if not records:
         print("ERROR: no record is left; nothing written", file=sys.stderr)
         return 1
-    payload = encode(records)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_bytes(payload)
-
     # The proof that the loader takes all of it.
-    wanted = {_identity(record)[:2] for record in records}
-    loaded = load_effect_map(args.output, wanted)
-    if loaded.unreadable or loaded.records.keys() != wanted:
+    wanted = frozenset(_identity(record)[:2] for record in records)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    if args.unchecked:
+        payload, index = encode_blocks(records)
+        index_path = output.with_name(output.name.removesuffix(".jsonl.gz") + ".index.json")
+        output.write_bytes(payload)
+        index_path.write_bytes(index)
+        loaded, unreadable, _ = read_indexed(output, index_path, wanted)
+    else:
+        payload = encode(records)
+        output.write_bytes(payload)
+        whole = load_effect_map(output, wanted)
+        loaded, unreadable = whole.records, whole.unreadable
+    if unreadable or loaded.keys() != wanted:
         print("ERROR: the loader refuses part of the written map", file=sys.stderr)
         return 1
-
-    tools = [tool for record in records for tool in record["tools"]]
-    coverage = Counter(tool["coverage"] for tool in tools)
-    print(f"read {seen} record(s), wrote {len(records)} to {args.output}")
-    print(f"  packages: {dict(Counter(record['status'] for record in records))}")
-    print(f"  tools: {len(tools)} {dict(coverage)}")
-    print(f"  {len(payload)} bytes, {sha256_prefixed(payload)}")
-    print("changes:" if state.changes else "changes: none")
-    for rule, count in state.changes.most_common():
-        places = list(dict.fromkeys(state.places[rule]))
-        print(f"  {count:6} {rule}")
-        for place in places if args.list else places[:3]:
-            print(f"           {place}")
-        if not args.list and len(places) > 3:
-            print(f"           … {len(places) - 3} more (--list)")
+    report(records, state, seen, payload, full=args.list)
+    print(f"written to {output}")
     return 0
+
+
+def checked_packages() -> set[PackageKey]:
+    with (DATA / BUNDLED_MAP).open("rb") as handle:
+        return {_identity(json.loads(line))[:2] for line in map_lines(handle)}
 
 
 if __name__ == "__main__":

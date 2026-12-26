@@ -84,6 +84,18 @@ ADR-0018 adds a second problem. DENY is inherited downward, so a row from
     folder that the same tool uses in the same way. A governed variable or file
     always keeps its own row.
 
+12. **A second, unchecked tier only ever warns.** `effect-map-unchecked.jsonl.gz`
+    holds what the static analyser alone found for packages no reader has
+    reached. It answers only for a package the checked map has no record of; a
+    checked "unknown" stands. Decision 3 applies to all its tools whatever the
+    file says: the loader marks the package, the draft treats every tool as partly
+    known, and the build script writes no `complete` into the file either, so it
+    stays harmless when passed to `--map`. Rows have confidence `low`, and the
+    evidence and the report say that no reader has checked them. No version to pin
+    is offered. The file is gzip in blocks of about 0.5 MB, sorted by package, with
+    an index of where each block starts. The index holds the map's digest, and a
+    pair that does not match is an error. `--map` replaces both tiers.
+
 ## Consequences
 
 - For a pinned server that the map knows, an operator writes agents, grants and
@@ -96,6 +108,12 @@ ADR-0018 adds a second problem. DENY is inherited downward, so a row from
 - `annotation-contradictions` grows. Many tools that say `readOnlyHint: true` also
   start a browser, write a log or send a usage report. Each is a true WRITES row,
   and the list is not blocking, but it is long for some servers.
+- For a package in the unchecked tier an operator sees more rejections and never
+  one fewer. Under `review`, which admits an `UNMAPPED` tool, a mistake of the
+  analyser can therefore reject a harmless tool. An expected exception, or
+  deleting the row, is the answer.
+- The unchecked tier may be taken for a list of examined servers. The report, the
+  evidence and the guide each say that it is not.
 - Drafted rows go stale when the version in `servers.yaml` changes. Nothing
   detects it; drafting again repairs it.
 - The map covers the package, not the dependency versions chosen at install time.
@@ -114,6 +132,11 @@ ADR-0018 adds a second problem. DENY is inherited downward, so a row from
 - **Download the map, or ship it as its own package.** The map could then change
   without a release. It would also be a network request, or a second version to
   pin, in a command whose result people review.
+- **Leave unread packages out.** Then the report says "not in the effect map" for a
+  server whose code plainly reads any file, although a warning needs no
+  certainty.
+- **One file for both tiers, with a field.** Every reader of the map would have to
+  honour the field. With two files, forgetting the second one is safe.
 - **Plain JSON Lines in the wheel.** Easier to compare in a pull request, but 45 MB in
   the repository for each new map.
 - **Containment edges from `file:///` to each governed file.** Containment is
@@ -134,6 +157,10 @@ ADR-0018 adds a second problem. DENY is inherited downward, so a row from
 - **WRITES for `exec` and for a server's own housekeeping** (logs, caches, usage
   reports). A separate mark for housekeeping would shorten
   `annotation-contradictions`, but the map does not record it.
+- **The unchecked tier under `review`.** Its rows reject tools there that would
+  otherwise pass, on the word of a program that was right about 64% of the time on
+  hard servers. The softer choice is to show these findings in the report and
+  draft no row.
 - **Trust in the bundled map.** `complete` in the map is enough for strict
   eligibility after ingest. A slower start would treat every record as partly
   known until the map has a track record.

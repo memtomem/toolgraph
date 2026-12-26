@@ -33,11 +33,17 @@ All notable changes to Toolgraph are documented here.
   a DENY policy stands behind it, so it stays rejected under `strict`. The
   command changes no graph, starts no server and needs no backend. Rows you
   wrote always win, and a new draft replaces only its own rows.
+- A second bundled map covers npm packages no reader has checked yet: 8,278 in this
+  release, from a static analyser alone. It is used only for a package the checked
+  map has no record of, and only to warn: its tools always count as partly known,
+  so they get rows only where a DENY stands behind them, with `confidence: low` and
+  `not checked by a reader yet` in the evidence, and `strict` still rejects them.
+  `--map` replaces both maps.
 - `effect-mapper/` holds the tools and instructions that made the bundled map: a
   static analyser, a sandbox that records what a server does, and guides for
   readers and runners. `scripts/build_effect_map.py` checks a map, repairs or drops
   what the loader would refuse, prints what it changed, and writes the bundled
-  file. Neither is in the wheel.
+  files. Neither is in the wheel.
 - `ingest-manifest`, `--dry-run` and `policy impact` reject a manifest in which
   all rows of a tool were drafted from a partly known tool and none leads to a
   DENY any more. Manifests without such drafted rows are unaffected.

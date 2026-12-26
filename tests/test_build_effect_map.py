@@ -137,3 +137,116 @@ def test_an_empty_or_broken_source_writes_nothing(tmp_path, monkeypatch, capsys)
         assert builder.main() == 1
         assert "ERROR" in capsys.readouterr().err
         assert not output.exists()
+
+
+# --- the unchecked tier ----------------------------------------------------
+
+
+def _unchecked(tmp_path, *records, checked=frozenset()):
+    source = tmp_path / "in.jsonl"
+    lines = [r if isinstance(r, str) else json.dumps(r) for r in records]
+    source.write_text("\n".join(lines), encoding="utf-8")
+    kept, state, _ = builder.build_unchecked([source], set(checked))
+    return kept, dict(+state.changes)
+
+
+def test_an_unchecked_record_keeps_what_a_draft_uses(tmp_path):
+    tool = _tool(
+        _effect("file_read", "{path}", param="path", note="long story"),
+        _effect("file_read", "{path}", param="path", evidence="b.js:2"),
+        _effect("env_read", "HOME"),
+        _effect("local_state", "x"),
+        gaps=[],
+    )
+    partial = _tool(name="p", coverage="partial", gaps=["x at a/b.js:1", "x at a/b.js:2", "y", "z"])
+    startup = [_effect("net_read", "h.test")]
+    (record,), changes = _unchecked(
+        tmp_path, _record(tool, partial, startup=startup, integrity="sha512-x", weekly_downloads=1)
+    )
+    assert record["tools"] == [
+        {
+            "name": "t",
+            "coverage": "partial",
+            "gaps": ["not checked by a reader yet"],
+            "effects": [_effect("file_read", "{path}", param="path")],
+        },
+        {"name": "p", "coverage": "partial", "gaps": ["x", "y"], "effects": []},
+    ]
+    assert record["startup"] == []
+    assert not {"integrity", "weekly_downloads"} & record.keys()
+    assert changes == {
+        "left out: notes": 1,
+        "left out: the same effect at another line": 1,
+        "left out: env_read effects": 1,
+        "left out: local_state effects": 1,
+        "left out: effects at startup": 1,
+        "left out: gaps after the second": 1,
+        "made partial: no reader has checked it": 1,
+    }
+
+
+def test_each_package_is_kept_once_and_every_loss_is_counted(tmp_path):
+    long = _record(_tool(), _tool(name="u"), package="cut")
+    records, changes = _unchecked(
+        tmp_path,
+        _record(package="same"),
+        _record(package="same"),
+        _record(package="cut", status="unknown", reason="time limit"),
+        long,
+        _record(package="old", version="1.10.0"),
+        _record(package="old", version="1.9.0"),
+        _record(package="known"),
+        _record(package="bad", version="^1"),
+        '{"ecosystem": "npm", "pack',  # a file still being written
+        checked={("npm", "known")},
+    )
+    assert [(r["package"], r["version"], len(r["tools"])) for r in records] == [
+        ("cut", "1.0.0", 2),
+        ("old", "1.10.0", 0),
+        ("same", "1.0.0", 0),
+    ]
+    changes.pop("made partial: no reader has checked it")
+    assert changes == {
+        "left out: the same record twice": 1,
+        "left out: the shorter of two answers for one version": 1,
+        "left out: an older version of the same package": 1,
+        "left out: packages the checked map has": 1,
+        "dropped package: version fails `pattern` in the schema": 1,
+        "dropped line: not a record": 1,
+    }
+
+
+def test_a_very_large_record_keeps_its_widest_effects(tmp_path, monkeypatch):
+    monkeypatch.setattr(builder, "MAX_UNCHECKED_RECORD", 2_000)
+    effects = [_effect("net_read", f"h{i}.test") for i in range(100)]
+    big = _tool(*effects, _effect("exec", "git"), _effect("file_read", "{path}", param="p"))
+    (record,), changes = _unchecked(tmp_path, _record(big))
+    (tool,) = record["tools"]
+    assert [e["target"] for e in tool["effects"][:2]] == ["{path}", "git"]
+    assert len(tool["effects"]) == 10
+    assert tool["gaps"][-1] == "some effects were left out for size"
+    assert changes["left out: effects of very large records"] == 92
+    many = [_tool(name=f"tool{i}") for i in range(100)]
+    (record,), changes = _unchecked(tmp_path, _record(*many))
+    assert (record["status"], record["tools"]) == ("unknown", [])
+    assert changes["tools left out: a record too large even when trimmed"] == 1
+
+
+def test_blocks_read_as_one_file_and_by_index(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(builder, "BLOCK", 300)
+    monkeypatch.setattr(builder, "checked_packages", set)
+    sources = []
+    for part in range(2):
+        sources.append(tmp_path / f"{part}.jsonl")
+        records = [_record(_tool(), package=f"p{i:02}") for i in range(part, 40, 2)]
+        sources[-1].write_text("\n".join(map(json.dumps, records)), encoding="utf-8")
+    output = tmp_path / "x.jsonl.gz"
+    argv = ["x", "--unchecked", *map(str, sources), "--output", str(output)]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert builder.main() == 0
+    assert "read 40 record(s), wrote 40" in capsys.readouterr().out
+    lines = gzip.decompress(output.read_bytes()).splitlines()
+    assert [json.loads(line)["package"] for line in lines] == [f"p{i:02}" for i in range(40)]
+    index = json.loads((tmp_path / "x.index.json").read_text(encoding="utf-8"))
+    assert len(index["blocks"]) > 5
+    assert load_effect_map(output, {("npm", "p17")}).versions(("npm", "p17"))

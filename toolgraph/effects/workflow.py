@@ -159,6 +159,11 @@ def _server_lines(server: dict[str, Any]) -> list[str]:
     reason = server["reason"]
     if reason:
         lines.append(f"  not fully known: {reason}")
+    if server["map_tier"] == "unchecked":
+        lines.append(
+            "  from the unchecked map: a program read this package's code and nobody has checked "
+            f"it (version {server['map_version']}). Tools and effects may be missing or wrong"
+        )
     if server["pin"]:
         lines.append(f"  pin it: run {server['pin']} in servers.yaml, the newest version mapped")
     tools = [tool for tool in server["tools"] if tool["outcome"] != "not_exposed"]
@@ -209,6 +214,11 @@ def draft_text(report: dict[str, Any]) -> str:
         f"{summary['tools_left_unmapped']} left UNMAPPED; {summary['rows_kept']} row(s) of "
         f"yours kept, {summary['earlier_drafts_replaced']} earlier draft row(s) replaced",
         f"  map: {report['map']['source']} ({report['map']['digest']})",
+        *(
+            [f"  unchecked map, for packages it has no record of ({unchecked})"]
+            if (unchecked := report["map"]["unchecked_digest"])
+            else []
+        ),
         f"  tool names: {'checked' if names['checked'] else 'not checked'} ({names['source']})",
     ]
     if not report["comments_kept"]:

@@ -33,6 +33,27 @@ python3 merge.py
 cd .. && uv run python scripts/build_effect_map.py effect-mapper/work/maps/merged.jsonl
 ```
 
+## The unchecked tier
+
+Reading takes minutes per server, and npm has thousands. For the rest the analyser's records are bundled
+as they are, in a second file:
+
+```bash
+uv run python scripts/build_effect_map.py --unchecked static*.jsonl
+```
+
+It is step 3 and nothing after it: no reader, no sandbox run, no comparison with a real tool list.
+toolgraph uses it only to add rows that lead to a DENY, never to call a tool known. Build it after the
+checked map, because it leaves out every package that one has. The script also leaves out what a draft
+does not use, keeps one record per package, and prints a count for everything it leaves out.
+
+The analyser alone got 97% of its entries right and found 98% of the effects on six ordinary servers held
+back while it was made, and about 64% and 86% on six hard ones. The packages in this tier were not
+sampled. To move a package to the checked map, have a reader and a runner finish it (steps 4 to 6), then
+build both files again.
+
+## Files
+
 Everything downloaded, installed or recorded goes to `effect-mapper/work/`, or to
 `EFFECT_MAPPER_WORK`. `work.py` describes the files in it.
 

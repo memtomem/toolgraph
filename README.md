@@ -643,7 +643,9 @@ for the exact version `servers.yaml` pins. Any other tool gets a row only where
 one of your DENY policies stands behind it, so a partly known tool stays
 rejected under `strict`. An effect whose target a parameter chooses also gets a
 row for each governed resource it could reach: a DENY on
-`file:///private/secrets.env` marks `read_file` without a typed row. The report
+`file:///private/secrets.env` marks `read_file` without a typed row. A second map
+covers thousands of packages that only a program has read; it can add such a
+warning and never makes a tool known. The report
 says, per tool, what is known and what was not drafted. See
 [docs/effects.md](https://github.com/memtomem/toolgraph/blob/main/docs/effects.md),
 [how the map is made](https://github.com/memtomem/toolgraph/blob/main/effect-mapper/README.md) and

@@ -10,6 +10,8 @@ import itertools
 import json
 import stat
 import sys
+from dataclasses import replace
+from importlib.resources import files
 from pathlib import Path
 
 import pytest
@@ -20,7 +22,14 @@ from tests._helpers import ROOT, flat_output
 from toolgraph import cli, config
 from toolgraph.crawler.client import crawl_server
 from toolgraph.effects.draft import build_draft
-from toolgraph.effects.effect_map import Effect, EffectMap, PackageRecord, load_effect_map
+from toolgraph.effects.effect_map import (
+    UNCHECKED_MAP,
+    Effect,
+    EffectMap,
+    PackageRecord,
+    load_effect_map,
+    map_lines,
+)
 from toolgraph.effects.evidence import drafted_coverage
 from toolgraph.effects.manifest_text import HEADER, merge_rows
 from toolgraph.effects.resources import (
@@ -338,6 +347,8 @@ SHORT_OF_COMPLETE = {
     "gap in a complete tool": (_spec(), _demo(FULL | {"gaps": ["x"]})),
     "unknown kind": (_spec(), _demo(NEW_KIND)),
     "unknown record": (_spec(), _demo(FULL, status="unknown", reason="minified")),
+    # The unchecked tier, even should its file call the tool complete.
+    "unchecked": (_spec(), replace(_demo(FULL), unchecked=frozenset({("npm", "demo")}))),
     "unpinned": (_spec("demo"), _demo(FULL)),
     "tag": (_spec("demo@latest"), _demo(FULL)),
     "other version": (_spec("demo@1.0.1"), _demo(FULL)),
@@ -361,6 +372,30 @@ def test_a_tool_not_wholly_known_gets_only_rows_with_a_deny_behind_them(why):
     ungoverned = build_draft([spec], _governance(governed_by={}), effect_map, None)
     assert ungoverned.rows == []
     assert ungoverned.report["servers"][0]["tools"][0]["outcome"] == "left_unmapped"
+
+
+def test_what_no_reader_checked_says_so_everywhere():
+    spec, effect_map = SHORT_OF_COMPLETE["unchecked"]
+    draft = build_draft([spec], _governance(), effect_map, None)
+    (row,) = draft.rows
+    assert row.provenance.confidence == "low"
+    assert row.provenance.evidence == (
+        "npm:demo@1.0.0 a.js:1 (file_read; could reach this resource; "
+        "not checked by a reader yet) [effects draft: partial]"
+    )
+    (server,) = draft.report["servers"]
+    assert server["map_tier"] == "unchecked"
+    assert server["reason"] == "not checked by a reader yet"
+
+    # Pinning cannot make such a tool known, so it is not offered as a cure.
+    (server,) = build_draft([_spec("demo")], _governance(), effect_map, None).report["servers"]
+    assert server["pin"] is None
+    assert server["reason"] == (
+        "servers.yaml does not pin one exact version; not checked by a reader yet"
+    )
+    # A tool without a known effect is not called effect-free.
+    pure = replace(_demo(_tool()), unchecked=effect_map.unchecked)
+    assert build_draft([spec], _governance(), pure, None).rows == []
 
 
 def test_a_partly_known_tool_with_no_known_effect_is_not_called_effect_free():
@@ -800,6 +835,36 @@ def test_a_long_report_stays_short(project):
     assert len(result.stdout.splitlines()) < 30
     drafted = (project / "out.yaml").read_text(encoding="utf-8")
     assert sum(line.startswith("  - {tool: ") for line in drafted.splitlines()) == 600
+
+
+def test_a_server_from_the_unchecked_map_in_a_report(project):
+    data = files("toolgraph.effects").joinpath("data", UNCHECKED_MAP)
+    with data.open("rb") as handle:
+        record = next(
+            record
+            for record in map(json.loads, map_lines(handle))
+            if any(e["target"] == "{path}" for t in record["tools"] for e in t["effects"])
+        )
+    spec = {"name": "some", "command": "npx"}
+    spec["args"] = ["-y", f"{record['package']}@{record['version']}"]
+    (project / "servers.yaml").write_text(yaml.safe_dump({"servers": [spec]}), encoding="utf-8")
+    result = _invoke("effects", "draft", "--output", "out.yaml")
+    assert result.exit_code == 0, result.output
+    assert "  from the unchecked map: a program read this package's code" in result.stdout
+    assert " 0 of " in result.stdout.replace("\n", " ")
+    rows = yaml.safe_load((project / "out.yaml").read_text(encoding="utf-8"))["data_access"]
+    assert rows
+    for row in rows:
+        assert row["resource"] == SECRET
+        assert row["provenance"]["confidence"] == "low"
+        assert (
+            "not checked by a reader yet) [effects draft: partial]" in row["provenance"]["evidence"]
+        )
+
+    # A map of the operator's own replaces both bundled ones.
+    own = json.loads(_draft("--json").stdout)
+    assert own["servers"][0]["version_match"] == "none"
+    assert own["map"]["unchecked_digest"] is None
 
 
 def test_the_bundled_map_is_the_default(project):

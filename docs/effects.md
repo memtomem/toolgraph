@@ -155,12 +155,16 @@ but `ingest-manifest` refuses a file that names a tool no crawl has seen.
 
 ## The map
 
-The bundled map describes 946 npm packages and about 41,000 tools. In 730 packages
-the tools are mapped, 68% of them completely. For the others the map gives the
+Two maps are bundled. The **checked map** decides what counts as known: a reader
+went through its records. The [unchecked map](#the-unchecked-map) only adds
+warnings for packages the first has no record of.
+
+The checked map describes 946 npm packages and about 41,000 tools. In 730 packages
+the tools are mapped, 69% of them completely. For the others the map gives the
 reason, such as "library, not a server" or "compiled program". It is one release's
 snapshot; servers in it move on.
 
-### How good it is
+### How good the checked map is
 
 Measured on 2026-12-26 on a random sample of mapped servers. The map's makers did
 not know which ones would be tested. An examiner
@@ -187,20 +191,55 @@ How to read it:
   becomes 94.6%.
 - 12 more entries could not be judged. A conditional effect, such as telemetry
   that a setting turns off, counts as right.
+- It holds for the file named above. The records of 38 packages were corrected
+  after the test, and the corrected file was not tested again.
 - It holds for servers that start in a sandbox. Servers that need a desktop app,
   a device or a real account could not be tested, and packages no reader has
   checked are marked partly known throughout.
 
-`--map PATH` uses your own map in its place. The format is JSON Lines, one object
+### The unchecked map
+
+For thousands of other npm packages there is only what a static analyser found.
+Nobody has read these records, and no server was run to compare them with. This
+release has 8,278 packages: 5,492 with about 107,500 tools, and 2,786 where the
+analyser found none and says why.
+
+**What it is for:** a warning. If you have a DENY on `~/.ssh` and a tool of such a
+server seems to read any file, the draft says so.
+
+**What it is not:** knowledge about a tool. Whatever the file says:
+
+- every tool counts as partly known. It gets a row only where a DENY stands
+  behind it, with `confidence: low` and `not checked by a reader yet` in the
+  evidence. `strict` still rejects it, with or without a row;
+- the report says it comes from the unchecked map, and offers no version to pin,
+  because pinning cannot make its tools known;
+- no row does not mean no risk. The analyser may have missed a tool or an effect;
+- it is used only when the checked map has no record of the package at all.
+
+**How good it is:** on six ordinary servers that were held back while the analyser
+was made, 97% of its entries were right and it found 98% of the effects. On six
+hard ones (large, bundled or unusual) it was about 64% and 86%. That is the analyser
+alone, before any reader, on twelve servers that were labelled by hand. Nobody has
+measured it on the packages in this map.
+
+To save space it leaves out environment variables, effects at startup, notes,
+archive digests and all but two gaps per tool.
+
+### Your own map
+
+`--map PATH` uses your own map in place of both. The format is JSON Lines, one object
 per package version, plain or gzip, described by
 [`effect-map.schema.json`](../contracts/effect-map.schema.json). Only the lines
-for your packages are parsed, so the bundled 45 MB take about 0.2 seconds. A map may
+for your packages are parsed, so the 45 MB of the checked map take about 0.1 to
+0.3 seconds. The unchecked map is stored in blocks with an index, and adds a few
+hundredths of a second. A map may
 unpack to at most 512 MB, and a line to 16 MB. The digest in the report is the one
 `sha256sum` gives for the file.
 
 [`effect-mapper/`](../effect-mapper/README.md) has the tools and the instructions
 the map was made with. `scripts/build_effect_map.py MAP.jsonl` checks a new map and
-writes it as the bundled file.
+writes it as the bundled file; with `--unchecked` it writes the second one.
 
 **A map decides what counts as known. Use one only from a source you trust.**
 Its strings are still treated as untrusted: names and versions must have a

@@ -17,10 +17,11 @@ import hashlib
 import json
 import re
 import zlib
+from bisect import bisect_right
 from collections.abc import Iterable, Iterator
-from contextlib import nullcontext
 from dataclasses import dataclass, field
 from importlib.resources import as_file, files
+from io import BytesIO
 from pathlib import Path
 from typing import BinaryIO, Literal
 from urllib.parse import unquote
@@ -38,6 +39,12 @@ from toolgraph.redaction import display_path, is_credential_shaped, redact_text
 MAX_RECORD_BYTES = 16_000_000
 MAX_MAP_BYTES = 512_000_000
 BUNDLED_MAP = "effect-map.jsonl.gz"
+# The second tier: what the analyser alone found, for packages no reader has
+# reached. It is gzip in blocks, sorted by package, and the index says where
+# each block starts, so one package costs one block.
+UNCHECKED_MAP = "effect-map-unchecked.jsonl.gz"
+UNCHECKED_INDEX = "effect-map-unchecked.index.json"
+UNCHECKED = "not checked by a reader yet"
 _GZIP_MAGIC = b"\x1f\x8b"
 WITHHELD_EVIDENCE = "evidence withheld"
 _VERSION = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+!_-]{0,99}")
@@ -164,6 +171,10 @@ class EffectMap:
     # Packages with a record that is malformed or given twice. Nothing about
     # them is used: which half is right cannot be told.
     unreadable: frozenset[PackageKey] = frozenset()
+    # Packages whose records come from the unchecked tier. Whatever such a
+    # record says, its tools are known in part.
+    unchecked: frozenset[PackageKey] = frozenset()
+    unchecked_digest: str | None = None  # None when that tier was not needed
 
     def versions(self, key: PackageKey) -> dict[str, PackageRecord]:
         return self.records.get(key, {})
@@ -226,48 +237,113 @@ def map_lines(handle: BinaryIO) -> Iterator[bytes]:
         raise EffectMapError("the effect map is a damaged gzip file") from None
 
 
+Records = dict[PackageKey, dict[str, PackageRecord]]
+
+
+def _read(lines: Iterable[bytes], wanted: frozenset[PackageKey]) -> tuple[Records, set[PackageKey]]:
+    """The *wanted* records in *lines*, and the packages that cannot be used."""
+    names = frozenset(name for _, name in wanted)
+    records: Records = {}
+    unreadable: set[PackageKey] = set()
+    for line in lines:
+        if not _may_describe(line, names):
+            continue
+        try:
+            value = json.loads(line)
+        except (ValueError, RecursionError):
+            raise EffectMapError("the effect map holds a line that is not valid JSON") from None
+        if not isinstance(value, dict):
+            raise EffectMapError("the effect map holds a line that is not a JSON object")
+        ecosystem, package = value.get("ecosystem"), value.get("package")
+        if not isinstance(ecosystem, str) or not isinstance(package, str):
+            continue
+        key = (ecosystem, normalize_package(ecosystem, package))
+        if key not in wanted:
+            continue  # another package's record that mentions a wanted name
+        try:
+            record = PackageRecord.model_validate(value)
+        except ValidationError:
+            unreadable.add(key)
+            continue
+        if record.version in records.setdefault(key, {}):
+            unreadable.add(key)
+        records[key][record.version] = record
+    for key in unreadable:
+        records.pop(key, None)
+    return records, unreadable
+
+
+def _digest(handle: BinaryIO) -> str:
+    # Of the file as it is stored, so `sha256sum` gives the same value.
+    digest = hashlib.file_digest(handle, "sha256").hexdigest()
+    handle.seek(0)
+    return f"sha256:{digest}"
+
+
 def load_effect_map(path: Path | None, wanted: Iterable[PackageKey]) -> EffectMap:
-    """The *wanted* packages' records from *path*, or from the bundled map.
+    """The *wanted* packages' records from *path*, or from the two bundled maps.
+
+    Of the bundled maps the unchecked one answers only for a package the
+    checked one has no record of. A record that says "unknown", or one that
+    cannot be read, is a record: the weaker map does not overrule it.
 
     The other lines are only counted, so an error in them goes unseen here; the
     schema is for whoever publishes a map.
     """
     wanted = frozenset(wanted)
-    bundled = files("toolgraph.effects").joinpath("data", BUNDLED_MAP)
-    source = "bundled" if path is None else display_path(path)
-    names = frozenset(name for _, name in wanted)
-    records: dict[PackageKey, dict[str, PackageRecord]] = {}
-    unreadable: set[PackageKey] = set()
+    if path is not None:
+        with path.open("rb") as handle:
+            digest = _digest(handle)
+            records, unreadable = _read(map_lines(handle), wanted)
+        return EffectMap(display_path(path), digest, records, frozenset(unreadable))
+    data = files("toolgraph.effects").joinpath("data")
+    with as_file(data.joinpath(BUNDLED_MAP)) as location, location.open("rb") as handle:
+        digest = _digest(handle)
+        records, unreadable = _read(map_lines(handle), wanted)
+    missing = wanted - records.keys() - unreadable
+    if not missing:
+        return EffectMap("bundled", digest, records, frozenset(unreadable))
     with (
-        as_file(bundled) if path is None else nullcontext(path) as location,
-        location.open("rb") as handle,
+        as_file(data.joinpath(UNCHECKED_MAP)) as location,
+        as_file(data.joinpath(UNCHECKED_INDEX)) as index,
     ):
-        # Of the file as it is stored, so `sha256sum` gives the same value.
-        digest = hashlib.file_digest(handle, "sha256").hexdigest()
-        handle.seek(0)
-        for line in map_lines(handle):
-            if not _may_describe(line, names):
-                continue
-            try:
-                value = json.loads(line)
-            except (ValueError, RecursionError):
-                raise EffectMapError("the effect map holds a line that is not valid JSON") from None
-            if not isinstance(value, dict):
-                raise EffectMapError("the effect map holds a line that is not a JSON object")
-            ecosystem, package = value.get("ecosystem"), value.get("package")
-            if not isinstance(ecosystem, str) or not isinstance(package, str):
-                continue
-            key = (ecosystem, normalize_package(ecosystem, package))
-            if key not in wanted:
-                continue  # another package's record that mentions a wanted name
-            try:
-                record = PackageRecord.model_validate(value)
-            except ValidationError:
-                unreadable.add(key)
-                continue
-            if record.version in records.setdefault(key, {}):
-                unreadable.add(key)
-            records[key][record.version] = record
-    for key in unreadable:
-        records.pop(key, None)
-    return EffectMap(source, f"sha256:{digest}", records, frozenset(unreadable))
+        more, more_unreadable, more_digest = read_indexed(location, index, missing)
+    return EffectMap(
+        "bundled",
+        digest,
+        records | more,
+        frozenset(unreadable | more_unreadable),
+        frozenset(more.keys() | more_unreadable),
+        more_digest,
+    )
+
+
+def read_indexed(
+    path: Path, index_path: Path, wanted: frozenset[PackageKey]
+) -> tuple[Records, set[PackageKey], str]:
+    """`_read` for a map in blocks, opening only the blocks *wanted* can be in.
+
+    The index holds the map's digest. Offsets into another file would find
+    nothing, or the wrong records, so a pair that does not match is an error.
+    """
+    records: Records = {}
+    unreadable: set[PackageKey] = set()
+    with path.open("rb") as handle:
+        digest = _digest(handle)
+        try:
+            index = json.loads(index_path.read_bytes())
+            blocks = [((str(e), str(n)), int(at)) for e, n, at in index["blocks"]]
+            matches = index["digest"] == digest
+        except (ValueError, TypeError, KeyError):
+            matches = False
+        if not matches:
+            raise EffectMapError("the unchecked effect map and its index do not belong together")
+        starts = [first for first, _ in blocks]
+        ends = [at for _, at in blocks[1:]] + [path.stat().st_size]
+        for number in sorted({bisect_right(starts, key) - 1 for key in wanted} - {-1}):
+            handle.seek(blocks[number][1])
+            block = handle.read(ends[number] - blocks[number][1])
+            found, bad = _read(map_lines(BytesIO(block)), wanted)
+            records |= found
+            unreadable |= bad
+    return records, unreadable, digest

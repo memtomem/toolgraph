@@ -19,6 +19,7 @@ from pydantic import ValidationError
 from toolgraph.artifact_safety import display_resource
 from toolgraph.effects.effect_map import (
     MODES,
+    UNCHECKED,
     Effect,
     EffectMap,
     MappedTool,
@@ -139,16 +140,23 @@ def _check(target: Target, places: ServerPlaces) -> str | None:
     return None
 
 
-def _evidence(record: PackageRecord, entry: _Entry | None, coverage: str) -> str:
+def _evidence(
+    record: PackageRecord, entry: _Entry | None, coverage: str, *, unchecked: bool
+) -> str:
     effects = entry.effects if entry else []
     places = list(dict.fromkeys(e.evidence for e in effects)) or ["no outside effect found"]
     shown = ", ".join(places[:3])
     if len(places) > 3:
         shown += f" and {len(places) - 3} more"
-    kinds = ", ".join(dict.fromkeys(e.kind for e in effects))
+    about = list(dict.fromkeys(e.kind for e in effects))
+    about = [", ".join(about)] if about else []
     text = f"{record.ecosystem}:{record.package}@{record.version} {shown}"
-    if kinds:
-        text += f" ({kinds}; could reach this resource)" if entry.reached else f" ({kinds})"
+    if entry and entry.reached:
+        about.append("could reach this resource")
+    if unchecked:
+        about.append(UNCHECKED)
+    if about:
+        text += f" ({'; '.join(about)})"
     return drafted_evidence(text, coverage)
 
 
@@ -270,7 +278,11 @@ def build_draft(
         "kind": REPORT_KIND,
         "decision_mode": "human_required",
         "automatic_change": False,
-        "map": {"source": effect_map.source, "digest": effect_map.digest},
+        "map": {
+            "source": effect_map.source,
+            "digest": effect_map.digest,
+            "unchecked_digest": effect_map.unchecked_digest,
+        },
         "summary": {
             "servers": len(servers),
             "tools": len(tools),
@@ -300,6 +312,7 @@ def _draft_server(
         "server": spec.name,
         "package": f"{launch.ecosystem}:{launch.package}" if launch.package else None,
         "version": launch.version,
+        "map_tier": None,
         "map_version": None,
         "version_match": "none",
         "pin": None,
@@ -312,7 +325,7 @@ def _draft_server(
     if spec.name is None:
         report["reason"] = UNNAMED
         return [], report
-    record = None
+    record, unchecked = None, False
     if launch.package is not None:
         key = (launch.ecosystem, launch.package)
         versions = effect_map.versions(key)
@@ -328,12 +341,18 @@ def _draft_server(
             report["map_version"] = record.version
             if match != "exact":
                 report["reason"] = NOT_PINNED if match == "unpinned" else OTHER_VERSION
-                if mapped:
+                # Pinning helps only where the map can then vouch for a tool.
+                if mapped and key not in effect_map.unchecked:
                     report["pin"] = pin_hint(launch, newest)
             elif record.status == "unknown":
                 report["reason"] = safe_text(record.reason) or "the map marks it unknown"
             else:
                 report["reason"] = launch.caveat
+            if unchecked := key in effect_map.unchecked:
+                report["map_tier"] = "unchecked"
+                report["reason"] = "; ".join(filter(None, (report["reason"], UNCHECKED)))
+            else:
+                report["map_tier"] = "checked"
     rows: list[DataAccess] = []
     described: dict[str, MappedTool] = {}
     if record is not None:
@@ -345,12 +364,14 @@ def _draft_server(
             report["version_match"] == "exact"
             and record.status == "mapped"
             and launch.caveat is None
+            and not unchecked
         )
         for tool in record.tools:
             drafted, shown = _draft_tool(
                 tool, record, spec.name, governed, places, written, mapped_refs,
                 why_not_same=None if same_code else report["reason"],
                 exposed=crawled is None or tool.name in crawled,
+                unchecked=unchecked,
             )  # fmt: skip
             rows.extend(drafted)
             report["tools"].append(shown)
@@ -375,6 +396,7 @@ def _draft_tool(
     *,
     why_not_same: str | None,
     exposed: bool,
+    unchecked: bool,
 ) -> tuple[list[DataAccess], dict[str, Any]]:
     key = f"{server}::{tool.name}"
     shown = _tool_report(tool.name, key, tool, server)
@@ -383,7 +405,7 @@ def _draft_tool(
         shown["why_not_complete"] = [NOT_EXPOSED]
         return [], shown
     why = [why_not_same] if why_not_same else []
-    why.extend(filter(None, (safe_text(gap) for gap in tool.gaps)))
+    why.extend(filter(None, (safe_text(gap) for gap in tool.gaps if gap != UNCHECKED)))
     if tool.coverage != "complete" and not tool.gaps:
         why.append(f"the map marks this tool {tool.coverage}")
     if not tool.readable:
@@ -399,12 +421,12 @@ def _draft_tool(
     rows = []
     for (mode, uri), entry in sorted(entries.items()):
         if (key, mode, uri) not in written:
-            evidence = _evidence(record, entry, coverage)
+            evidence = _evidence(record, entry, coverage, unchecked=unchecked)
             rows.append(_row(key, mode, uri, evidence, _confidence(entry, coverage)))
     if not entries and coverage == COMPLETE and not has_own_rows:
         # Nothing outside the server is touched. With no row the tool would
         # read as unexamined forever, so the finding itself is recorded.
-        evidence = _evidence(record, None, coverage)
+        evidence = _evidence(record, None, coverage, unchecked=unchecked)
         rows.append(_row(key, "READS", NO_EFFECT, evidence, _confidence(None, coverage)))
     if None in rows:
         shown["fully_known"] = False
