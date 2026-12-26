@@ -160,6 +160,33 @@ the tools are mapped, 68% of them completely. For the others the map gives the
 reason, such as "library, not a server" or "compiled program". It is one release's
 snapshot; servers in it move on.
 
+### How good it is
+
+Measured on 2026-12-26 on a random sample the map's makers never saw. An examiner
+ran 29 servers in a sandbox with fake data, sealed the list of what their tools
+did (532 tools, 841 effects), and only then opened the finished map
+(`sha256` of the unpacked file `8a4bbccf…b829`).
+
+| | Result | 95% interval |
+| --- | --- | --- |
+| Entries that are right | 99.4% (2,428 of 2,443) | 98.5–100% |
+| Real effects the map has | 91.4% (769 of 841) | 82.3–99.4% |
+| The same, without 51 faulty rows in the answer key | 97.3% (769 of 790) | 95.4–99.4% |
+| "Complete" tools that miss an observed effect | 1.9% (8 of 417) | 0.2–4.4% |
+
+How to read it:
+
+- 50 of the 51 faulty rows are reads of a folder the examiner had mounted. The
+  key was not changed after sealing, so both figures are given.
+- A map entry counts as a hit when it says the same thing or something wider, for
+  example `<configured>` for the host that configuration picked. Counting only
+  identical targets gives 68.8% as sealed.
+- 12 more entries could not be judged. A conditional effect, such as telemetry
+  that a setting turns off, counts as right.
+- It holds for servers that start in a sandbox. Servers that need a desktop app,
+  a device or a real account could not be tested, and packages no reader has
+  checked are marked partly known throughout.
+
 `--map PATH` uses your own map in its place. The format is JSON Lines, one object
 per package version, plain or gzip, described by
 [`effect-map.schema.json`](../contracts/effect-map.schema.json). Only the lines
