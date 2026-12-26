@@ -12,11 +12,12 @@ from jsonschema import Draft202012Validator, ValidationError
 from typer.testing import CliRunner
 
 from tests._helpers import FakeBundleReader
-from toolgraph import cli
-from toolgraph.artifacts import canonical_json_bytes, sha256_bytes
+from toolgraph import cli, policy_bundle
+from toolgraph.artifact_safety import redact
+from toolgraph.artifacts import atomic_write_private, canonical_json_bytes, sha256_bytes
 from toolgraph.graph import loader, queries
 from toolgraph.manifest.ingest import ingest_governance
-from toolgraph.models import AccessGrant, CrawlResult, Governance, ToolRecord
+from toolgraph.models import AccessGrant, CrawlResult, Governance, Policy, ToolRecord
 from toolgraph.policy_bundle import (
     PolicyBundleError,
     build_policy_bundle,
@@ -465,12 +466,12 @@ def test_chunk_state_change_retries_whole_catalog(monkeypatch, always):
         assert reader.calls[:2] == reader.calls[2:]
 
 
-def test_uri_identities_keep_opposite_decisions_in_export(backend_graph, tmp_path):
-    from toolgraph.artifacts import atomic_write_private, canonical_json_bytes
-    from toolgraph.models import AccessGrant, Policy
+def _bundle_schema() -> dict:
+    return json.loads((ROOT / "contracts/policy-bundle.schema.json").read_text(encoding="utf-8"))
 
-    agent = "https://id.test/a?role=one#part"
-    keys = ["s::https://id.test/t?role=one#part", "s::https://id.test/t?role=two#part"]
+
+def _govern_uri_tools(agent: str, keys: list[str]) -> None:
+    """Tools of server ``s``, all granted; the second one is under a DENY."""
     loader.load_crawl_result(
         CrawlResult(server_name="s", tools=[ToolRecord(name=k.split("::", 1)[1]) for k in keys])
     )
@@ -482,12 +483,29 @@ def test_uri_identities_keep_opposite_decisions_in_export(backend_graph, tmp_pat
             governed_by={keys[1]: ["p"]},
         )
     ).applied
+
+
+def test_uri_identities_keep_opposite_decisions_in_a_bundle(backend_graph):
+    agent = "https://id.test/a?role=one#part"
+    keys = ["s::https%3A//id.test/t?role=one#part", "s::https%3A//id.test/t?role=two#part"]
+    # Scrubbed as evidence, the two would become one tool.
+    assert redact(keys[0]) == redact(keys[1])
+    _govern_uri_tools(agent, keys)
+
     bundle = build_policy_bundle(agent=agent, profile="review")
+
     assert bundle["agent"] == agent
     assert {r["tool_key"]: r["decision"] for r in bundle["tools"]} == {
         keys[0]: "eligible",
         keys[1]: "rejected",
     }
+    Draft202012Validator(_bundle_schema()).validate(bundle)
+
+
+def test_uri_identities_keep_opposite_decisions_in_a_preflight(backend_graph, tmp_path):
+    agent = "https://id.test/a?role=one#part"
+    keys = ["s::https://id.test/t?role=one#part", "s::https://id.test/t?role=two#part"]
+    _govern_uri_tools(agent, keys)
     doc = build_preflight(
         agent=agent,
         candidates=keys,
@@ -500,6 +518,95 @@ def test_uri_identities_keep_opposite_decisions_in_export(backend_graph, tmp_pat
     output = tmp_path / "artifact.json"
     atomic_write_private(output, canonical_json_bytes(doc))
     assert json.loads(output.read_text(encoding="utf-8")) == doc
+
+
+def _catalog_with(*tools: tuple[str, str]) -> None:
+    for server, tool in (("ok", "fine"), *tools):
+        loader.load_crawl_result(CrawlResult(server_name=server, tools=[ToolRecord(name=tool)]))
+    assert ingest_governance(Governance(agents=["bot"])).applied
+
+
+def test_the_compiler_and_the_schema_accept_the_same_keys():
+    pattern = _bundle_schema()["$defs"]["qualifiedToolKey"]["pattern"]
+    assert pattern == f"^{policy_bundle._TOOL_KEY.pattern}$"
+
+
+@pytest.mark.parametrize(
+    ("server", "tool"), [("a", "b"), ("a", "b c"), ("a", "b\nc"), ("a", "https%3A//x")]
+)
+def test_a_real_bundle_validates_against_its_schema(backend_graph, server, tool):
+    _catalog_with((server, tool))
+    bundle = build_policy_bundle(agent="bot")
+    assert [row["tool_key"] for row in bundle["tools"]] == [f"{server}::{tool}", "ok::fine"]
+    Draft202012Validator(_bundle_schema()).validate(bundle)
+
+
+@pytest.mark.parametrize(
+    ("server", "tool", "named"),
+    [
+        ("a", "x:y", "'a::x:y'"),
+        ("x:y", "b", "'x:y::b'"),
+        ("a", ":b", "'a:::b'"),
+        ("", "b", "'::b'"),
+        ("a", "", "'a::'"),
+        ("s", "https://id.test/t", "'s::https://id.test/t'"),
+    ],
+)
+def test_a_key_the_schema_refuses_never_reaches_a_bundle(backend_graph, server, tool, named):
+    _catalog_with((server, tool))
+    with pytest.raises(PolicyBundleError) as raised:
+        build_policy_bundle(agent="bot")
+    assert str(raised.value) == (
+        f"a published tool key cannot hold a single colon or an empty name: {named}"
+    )
+
+
+def test_policy_compile_names_every_such_key_and_keeps_the_previous_bundle(backend_graph, tmp_path):
+    _catalog_with(("x:y", "b"), ("a", "x:y"))
+    output = tmp_path / "bundle.json"
+    output.write_bytes(b"previous")
+
+    result = CliRunner().invoke(
+        cli.app, ["policy", "compile", "--agent", "bot", "--output", str(output)]
+    )
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr == (
+        "ERROR: a published tool key cannot hold a single colon or an empty name: "
+        "'a::x:y', 'x:y::b'\n"
+    )
+    assert output.read_bytes() == b"previous"
+
+
+def test_such_a_key_in_a_read_the_graph_moved_under_is_retried(monkeypatch):
+    reader = FakeBundleReader(1)
+    contracts = reader.exposed_tool_contracts
+    good = list(reader.keys)
+    reads = []
+
+    def first_read_is_stale():
+        reads.append(1)
+        reader.keys = ["a::x:y"] if len(reads) == 1 else good
+        if len(reads) == 1:
+            reader.generation += 1
+        return contracts()
+
+    reader.exposed_tool_contracts = first_read_is_stale
+    monkeypatch.setattr(queries, "_bracket_backoff", lambda _: None)
+
+    bundle = build_policy_bundle(agent="a", store=reader)
+
+    assert [row["tool_key"] for row in bundle["tools"]] == good
+    assert len(reads) == 2
+
+
+def test_a_credential_shaped_key_is_refused_without_being_quoted():
+    reader = FakeBundleReader(1)
+    reader.keys = ["s::neo4j://u:QX/ZQ@host/r"]
+    with pytest.raises(ValueError) as raised:
+        build_policy_bundle(agent="a", store=reader)
+    assert str(raised.value) == "artifact identity contains credential-shaped data"
 
 
 def test_legacy_reader_fallback():

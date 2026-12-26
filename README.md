@@ -273,6 +273,14 @@ bundle, chooses review or strict behavior, and records the enforcement action
 (ADR-0010). Re-run `ingest-manifest` before compilation when upgrading a graph
 that predates the governance-digest field.
 
+The bundle schema allows no colon inside a server or tool name, and no empty
+name. When an exposed tool has such a name, `policy compile` names its key,
+exits 1 and leaves the previous bundle in place. For the server part, set
+another `name:` in `servers.yaml`. Nothing in Toolgraph renames a tool: the
+server has to, or it has to leave `servers.yaml`. After a rename, crawl with
+every server succeeding, replace the old key and any bare reference to the tool
+in the manifest with the new full key, and run `ingest-manifest` again.
+
 ### Artifact workflows
 
 These commands exchange files with other systems, so each needs an input the
@@ -455,7 +463,7 @@ to stderr) and exit 0 by default — gating is opt-in.
 | `control-preflight` | 0 including advisory warnings · 1 on an invalid plan or an I/O failure |
 | `policy impact` | 0 after printing or writing the report, including for an unknown `--agent` (its comparisons are reported as unresolved) · 1 on an unreadable or invalid manifest, an `--output` that names the manifest, unresolved graph state, or I/O failure · 2 on an unknown `--profile` |
 | `policy check` | 0 when every expectation holds, including after governance or generation changes · 1 when an expectation no longer holds (the result is still printed) · 1 with one `ERROR:` line and no result for an invalid impact file, one with unresolved comparisons, or one from another graph instance or scoped catalog. Exit 1 is this command's purpose, not an opt-in gate (ADR-0003) |
-| `policy compile` | 0 after atomic bundle replacement (see the note below on escalated durability warnings) · 1 on unresolved identity/state or I/O failure |
+| `policy compile` | 0 after atomic bundle replacement (see the note below on escalated durability warnings) · 1 on unresolved identity/state, an exposed tool key the bundle schema cannot hold, or I/O failure |
 | `policy review-plan` | 0 · 1 on an invalid or stale report, unresolved graph state, or I/O failure |
 | `policy propose` | 0 · 1 on invalid input or a refused export · 2 for `--json` with `--output`, or `--min-would-block` below 1 |
 | `review-candidates list/annotate` | 0 on valid JSON output · 1 on invalid/stale artifacts or I/O failure · 2 on invalid CLI arguments |
