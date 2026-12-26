@@ -11,7 +11,9 @@ from __future__ import annotations
 import errno
 import json
 import os
+import socket
 import stat
+import traceback
 import warnings
 from contextlib import contextmanager
 from dataclasses import replace
@@ -32,13 +34,34 @@ from toolgraph.graph.driver import (
     is_backend_unavailable,
 )
 
-# A message shaped like the neo4j driver's: carries the full connection URI
-# with userinfo. The CLI must never print the credential part back.
-OUTAGE = BackendUnavailableError("Couldn't connect to bolt://neo4j:supersecret@graph.internal:7687")
+# A message shaped like the neo4j driver's: one line per address it tried, here
+# with the full connection URI and its userinfo. The CLI must never print the
+# credential part back.
+OUTAGE = BackendUnavailableError(
+    "Couldn't connect to bolt://neo4j:supersecret@graph.internal:7687 (resolved to 2 addresses):\n"
+    "Failed to establish connection to 10.0.0.1 (reason [Errno 61] Connection refused)\n"
+    "Failed to establish connection to 10.0.0.2 (reason [Errno 61] Connection refused)"
+)
+OUTAGE_LINE = (
+    "ERROR: backend unavailable: "
+    "Couldn't connect to bolt://graph.internal:7687 (resolved to 2 addresses): "
+    "Failed to establish connection to 10.0.0.1 (reason [Errno 61] Connection refused) "
+    "Failed to establish connection to 10.0.0.2 (reason [Errno 61] Connection refused)"
+)
 
 
 def _raise_outage(*args, **kwargs):
     raise OUTAGE
+
+
+def _assert_one_outage_line(result) -> None:
+    assert result.exit_code == 1
+    # CliRunner reports exit code 1 for an uncaught exception too.
+    assert isinstance(result.exception, SystemExit)
+    assert result.stdout == ""
+    assert result.stderr.splitlines() == [OUTAGE_LINE]
+    # The unredacted driver text must not hang off the exit either.
+    assert "supersecret" not in "".join(traceback.format_exception(result.exception))
 
 
 def _all_output(result) -> str:
@@ -67,6 +90,10 @@ def _all_output(result) -> str:
             ("toolgraph.cli.queries.agent_exists",),
         ),
         (["blast-radius", "file:///data/customers.csv"], ("toolgraph.cli.queries.blast_radius",)),
+        (
+            ["policy", "propose", "governance.yaml", "observed.jsonl"],
+            ("toolgraph.cli.run_propose",),
+        ),
     ],
 )
 def test_backend_outage_is_one_redacted_error_line(monkeypatch, argv, attr):
@@ -74,25 +101,97 @@ def test_backend_outage_is_one_redacted_error_line(monkeypatch, argv, attr):
         monkeypatch.setattr(target, _raise_outage)
     result = CliRunner().invoke(cli.app, argv)
 
-    output = _all_output(result)
+    _assert_one_outage_line(result)
+
+
+@pytest.mark.parametrize(
+    ("argv", "builder"),
+    [
+        (["preflight", "planner", "sample::read_file", "--run-id", "r1"], "build_preflight"),
+        (["control-preflight", "input.json"], "build_control_preflight"),
+        (
+            ["policy", "impact", "input.json", "sample::read_file", "--agent", "planner"],
+            "build_policy_impact",
+        ),
+        (["policy", "check", "input.json"], "check_policy_impact"),
+        (["policy", "compile", "--agent", "planner", "-o", "out.json"], "build_policy_bundle"),
+        (
+            ["policy", "review-plan", "input.json", "--agent", "planner", "-o", "out.json"],
+            "build_policy_review_plan",
+        ),
+    ],
+    ids=lambda value: value if isinstance(value, str) else "",
+)
+def test_outage_in_a_command_that_catches_runtime_errors_is_one_error_line(
+    monkeypatch, tmp_path, argv, builder
+):
+    """These catch RuntimeError, an outage's base class, before the decorator can."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "input.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(cli, "load_impact", lambda *_a, **_k: {})
+    monkeypatch.setattr(cli, builder, _raise_outage)
+
+    result = CliRunner().invoke(cli.app, argv)
+
+    _assert_one_outage_line(result)
+    assert not (tmp_path / "out.json").exists()
+
+
+def test_outage_line_folds_every_line_separator(monkeypatch):
+    def outage():
+        raise BackendUnavailableError("one\r\n\n  two  words \rthree\x85four\u2028\tfive\n")
+
+    monkeypatch.setattr("toolgraph.cli.queries.drifted_tools", outage)
+
+    result = CliRunner().invoke(cli.app, ["drift"])
+
     assert result.exit_code == 1
-    assert result.exception is None or isinstance(result.exception, SystemExit)
-    assert "Traceback" not in output
-    assert "backend unavailable" in output
-    assert "supersecret" not in output
+    assert result.stderr == "ERROR: backend unavailable: one two  words three four five\n"
 
 
-def test_policy_compile_outage_is_redacted(monkeypatch, tmp_path):
-    monkeypatch.setattr("toolgraph.policy_bundle.queries.with_graph_state", _raise_outage)
-    result = CliRunner().invoke(
-        cli.app,
-        ["policy", "compile", "--agent", "planner", "--output", str(tmp_path / "bundle.json")],
-    )
+def test_real_driver_connection_failure_is_one_error_line(monkeypatch, tmp_path):
+    """The installed driver's own message, from a local port nothing listens on."""
+    monkeypatch.chdir(tmp_path)  # no .env or runtime config of the checkout
+    with socket.socket() as unused:
+        # Bound but not listening: connections are refused, and no other
+        # process can take the port during the test.
+        unused.bind(("127.0.0.1", 0))
+        uri = f"bolt://127.0.0.1:{unused.getsockname()[1]}"
+        settings = config.Settings(
+            backend="neo4j",
+            db_path=str(tmp_path / "unused.db"),
+            neo4j_uri=uri,
+            neo4j_password=FAKE_PASSWORD,
+        )
+        monkeypatch.setitem(vars(config), "settings", settings)
+        monkeypatch.setattr(driver_mod, "_driver", None)
+        try:
+            result = CliRunner().invoke(cli.app, ["check"])
+        finally:
+            if driver_mod._driver is not None:
+                driver_mod._driver.close()
 
-    output = _all_output(result)
     assert result.exit_code == 1
-    assert "Traceback" not in output
-    assert "supersecret" not in output
+    assert result.stdout == ""
+    (line,) = result.stderr.splitlines()
+    assert line.startswith("ERROR: backend unavailable: Couldn't connect to 127.0.0.1:")
+    assert FAKE_PASSWORD not in line
+
+
+def test_multi_line_guidance_keeps_its_lines(tmp_path):
+    """Only an outage is folded: this error shows an example line to copy."""
+    governance = tmp_path / "governance.yaml"
+    governance.write_text("agents: []\n", encoding="utf-8")
+    observed = tmp_path / "observed.jsonl"
+    observed.write_text("", encoding="utf-8")
+
+    result = CliRunner().invoke(cli.app, ["policy", "propose", str(governance), str(observed)])
+
+    assert result.exit_code == 1
+    lines = result.stderr.splitlines()
+    assert lines[0].startswith("ERROR: this export carries no envelope")
+    assert lines[2].startswith('  {"envelope": ')
+    assert len(lines) == 5
 
 
 @pytest.mark.skipif(os.name == "nt", reason="directory fsync is POSIX-only")
