@@ -57,7 +57,10 @@ All notable changes to Toolgraph are documented here.
   a few cases the final error does not repeat the dropped text: a strict read
   that reports its query's own error or a reset instead, and a host for which
   the driver finds no address (a link-local IPv6 address with a zone id), where
-  the driver fails with an unrelated `ValueError`.
+  the driver fails with an unrelated `ValueError`. A program that runs the
+  Typer app in-process, and has no log handler of its own, no longer gets that
+  record on stderr for the rest of the process either, once a command reaches
+  the root callback: the filter stays on `logging.lastResort` (as with #206).
 - `policy compile` no longer writes a tool key that the bundle schema refuses
   (#330). A key with a single colon inside a name (`a::x:y`) or with an empty
   name was written as it was, with exit 0, and memtomem-stm refuses a whole

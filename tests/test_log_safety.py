@@ -438,15 +438,12 @@ def test_no_last_resort_handler_is_not_an_error(monkeypatch):
     assert isinstance(result.exception, SystemExit)
 
 
-@pytest.mark.parametrize("already_redacting", [False, True])
-def test_last_resort_drops_only_the_routing_record(monkeypatch, already_redacting):
+def test_last_resort_drops_only_the_routing_record(monkeypatch):
     """Dropped: the Neo4j driver's exact record (#328). The near matches are printed."""
     routing = "Unable to retrieve routing information"
     retry = "Transaction failed and will be retried in 1s (ServiceUnavailable('%s'))"
     stream = io.StringIO()
     handler = logging.StreamHandler(stream)
-    if already_redacting:
-        log_safety.install(handler)
     monkeypatch.setattr(logging, "lastResort", handler)
     log_safety.install_on_last_resort()
     log_safety.install_on_last_resort()
@@ -477,8 +474,50 @@ def test_last_resort_drops_only_the_routing_record(monkeypatch, already_redactin
     # redacting filter reports that it cannot be rendered.
     pool.error(routing, "detail")
     assert stream.getvalue().splitlines()[7:] == ["log message could not be rendered (neo4j.pool)"]
-    kinds = [type(f) for f in handler.filters]
-    assert len(kinds) == len(set(kinds)) == 2
+    assert len(handler.filters) == 1
+
+
+def test_other_filtered_handlers_keep_the_routing_record():
+    """The MCP server's root handlers get ``install``: no ERROR line repeats it there."""
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    log_safety.install(handler)
+    pool = logging.Logger("neo4j.pool")
+    pool.addHandler(handler)
+
+    pool.error("Unable to retrieve routing information")
+
+    assert stream.getvalue() == "Unable to retrieve routing information\n"
+
+
+def test_the_cli_leaves_the_driver_loggers_on():
+    """Only the routing record goes: the real loggers still reach stderr after a command ran.
+
+    A subprocess, because pytest's root handlers would take the records.
+    """
+    program = textwrap.dedent(
+        """
+        import logging
+        from typer.testing import CliRunner
+        from toolgraph import cli
+        result = CliRunner().invoke(cli.app, ["init", "--backend", "bogus"])
+        assert (result.exit_code, type(result.exception)) == (2, SystemExit)
+        pool = logging.getLogger("neo4j.pool")
+        pool.error("Unable to retrieve routing information")
+        pool.error("another pool failure")
+        logging.getLogger("neo4j.session").warning("Transaction failed and will be retried")
+        """
+    )
+
+    proc = subprocess.run(
+        [sys.executable, "-c", program], capture_output=True, text=True, check=False, timeout=120
+    )
+
+    assert proc.returncode == 0
+    assert proc.stderr.splitlines() == [
+        "another pool failure",
+        "Transaction failed and will be retried",
+    ]
 
 
 def test_crawl_prints_the_sdk_parse_failure_without_input(tmp_path):

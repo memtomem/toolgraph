@@ -155,7 +155,7 @@ class RedactingFilter(logging.Filter):
     handler's view from leaking into another's.
     """
 
-    def filter(self, record: logging.LogRecord) -> logging.LogRecord:
+    def filter(self, record: logging.LogRecord) -> logging.LogRecord | bool:
         # An exception raised here would escape the logging call itself.
         try:
             text = render(record)
@@ -262,21 +262,24 @@ def filter_uvicorn_loggers() -> None:
             logger.addFilter(kind())
 
 
-class _RoutingFailureFilter(logging.Filter):
-    """Drop the record the Neo4j driver logs when a routing lookup fails.
+class _LastResortFilter(RedactingFilter):
+    """Redact, and drop the record the Neo4j driver logs when a routing lookup fails.
 
-    Only that record: the driver's logger and exact message, with no
-    arguments and no exception to print.
+    Only that record is dropped: the driver's logger and exact message, with
+    no arguments and no exception to print. One filter does both, so the
+    record is judged as it was logged, before it is rebuilt.
     """
 
-    def filter(self, record: logging.LogRecord) -> bool:
-        return not (
+    def filter(self, record: logging.LogRecord) -> logging.LogRecord | bool:
+        if (
             record.name == "neo4j.pool"
             and type(record.msg) is str
             and record.msg == "Unable to retrieve routing information"
             and not record.args
             and not record.exc_info
-        )
+        ):
+            return False
+        return super().filter(record)
 
 
 def install_on_last_resort() -> None:
@@ -292,10 +295,5 @@ def install_on_last_resort() -> None:
     to filter.
     """
     handler = logging.lastResort
-    if handler is None:
-        return
-    # First, also when the handler already has a redacting filter: that one
-    # replaces the record with its rendered text.
-    if not any(isinstance(f, _RoutingFailureFilter) for f in handler.filters):
-        handler.filters.insert(0, _RoutingFailureFilter())
-    install(handler)
+    if handler is not None and not any(isinstance(f, _LastResortFilter) for f in handler.filters):
+        handler.addFilter(_LastResortFilter())
