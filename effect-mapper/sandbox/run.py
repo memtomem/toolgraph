@@ -106,6 +106,29 @@ def ca():
     return d
 
 
+MCP_1_ONLY = re.compile(
+    rb"mcp\.server\.fastmcp|from mcp\.server import [^\n]*\bFastMCP\b"
+    rb"|@[\w.]+\.(?:list_tools|call_tool|list_prompts|list_resources)\(\)"
+)
+
+
+def wants_mcp_1(site, name):
+    """Written for version 1 of the MCP library, installed with 2, which it does not rule out"""
+    if not glob.glob(site + "/mcp-[2-9]*.dist-info"):
+        return False
+    norm = re.sub(r"[-_.]+", "_", name).lower()
+    for record in glob.glob(site + "/*.dist-info/RECORD"):
+        dist = os.path.basename(os.path.dirname(record))[:-10].rsplit("-", 1)[0]
+        if re.sub(r"[-_.]+", "_", dist).lower() == norm:
+            for line in open(record, encoding="utf-8"):
+                path = os.path.join(site, line.split(",")[0])
+                if path.endswith(".py") and os.path.isfile(path):
+                    with open(path, "rb") as f:
+                        if MCP_1_ONLY.search(f.read()):
+                            return True
+    return False
+
+
 def install(spec, timeout):
     """-> dict(dir, ecosystem, name, version, root (path inside /pkg), argv prefix candidates)"""
     os.makedirs(STATE + "/installs", exist_ok=True)
@@ -181,6 +204,19 @@ def install(spec, timeout):
                 break
         else:
             raise RuntimeError("install failed: " + (r.stderr or r.stdout)[-600:])
+        if pypi and wants_mcp_1(d + "/site", name):
+            shutil.rmtree(d + "/site")
+            r = subprocess.run(
+                [*cmds[0], "mcp<2"],
+                cwd=d,
+                env=env,
+                capture_output=True,
+                text=True,
+                stdin=subprocess.DEVNULL,
+                timeout=timeout,
+            )
+            if r.returncode:
+                raise RuntimeError("install with mcp<2 failed: " + (r.stderr or r.stdout)[-600:])
         if local:
             os.unlink(d + "/src.tgz")
         for root, dirs, files in os.walk(d):
