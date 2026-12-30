@@ -77,6 +77,8 @@ KNOWN_SCHEMES = frozenset().union(*_SCHEMES.values())
 
 _HOST = re.compile(r"(?:\[::1\]|[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)(?::\d{1,5})?")
 _HOST_PATTERN = re.compile(r"[A-Za-z0-9.*_-]*[A-Za-z0-9_-]\.[A-Za-z0-9-]+")
+_AWS_DOMAINS = (".amazonaws.com", ".amazonaws.com.cn", ".api.aws")
+_AWS_REGION = re.compile(r"[a-z]{2}(?:-[a-z]+)+-\d")
 _PROGRAM = re.compile(r"(?=.{1,100}$)[A-Za-z0-9][A-Za-z0-9._+-]*(?: [A-Za-z0-9][A-Za-z0-9._+-]*)*")
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,199}")
 # A parameter inside a path. The value may hold `..`, so the fixed part around
@@ -321,6 +323,37 @@ def _matches(text: str, pattern: str) -> bool:
     return re.fullmatch(".*".join(map(re.escape, pattern.split("*"))), text, re.S) is not None
 
 
+def _aws_service(host: str) -> tuple[tuple[str, ...], str] | None:
+    """An AWS host as (labels without the region, region or ``""``), else None.
+
+    One service answers at an address per region. The map names the service
+    (`guardduty.amazonaws.com`), an operator the address
+    (`guardduty.eu-west-1.amazonaws.com`).
+    """
+    for domain in _AWS_DOMAINS:
+        if host.endswith(domain):
+            labels = re.sub(
+                r"^s3-(?=[a-z]{2}-)|(?<=\.)s3-(?=[a-z]{2}-)", "s3.", host[: -len(domain)]
+            )
+            parts = [part for part in labels.split(".") if part != "dualstack"]
+            region = next((part for part in parts if _AWS_REGION.fullmatch(part)), "")
+            return tuple(p.removesuffix("-fips") for p in parts if p != region), region
+    return None
+
+
+def _host_reaches(host: str, governed: str) -> bool:
+    # `*.example.com` stands for the service, its bare name included.
+    if _matches(governed, host) or f"*.{governed}" == host:
+        return True
+    if "*" in host or (touched := _aws_service(host)) is None:
+        return False
+    if (kept := _aws_service(governed)) is None:
+        return False
+    # A service also answers for what is in it: `bucket.s3.` belongs to `s3.`.
+    same_service = kept[0][-len(touched[0]) :] == touched[0]
+    return same_service and (not touched[1] or not kept[1] or touched[1] == kept[1])
+
+
 def _related(governed: tuple[str, ...], touched: tuple[str, ...]) -> bool:
     """Whether one path is the other or holds it, by whole segments."""
     return all(map(_matches, governed, touched))
@@ -383,8 +416,7 @@ def reaches(target: Target, resource: GovernedResource, places: ServerPlaces) ->
         return False
     if target.family == "net":
         host = target.value if "*" in target.value else _parsed(exact_uri(target), deny=False).host
-        # `*.example.com` stands for the service, its bare name included.
-        return _matches(resource.host, host) or f"*.{resource.host}" == host
+        return _host_reaches(host, resource.host)
     if target.family == "file":
         return _file_reaches(target.value, resource.path, places)
     return resource.uri == exact_uri(target)

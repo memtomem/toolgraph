@@ -114,6 +114,8 @@ row for each governed resource the effect could reach:
   A chosen command reaches every governed resource of any kind.
 - A fixed host or path reaches what you govern on that host, or at, above or
   below that path.
+- AWS runs a service at one address per region. `guardduty.amazonaws.com` in the map
+  reaches a governed `https://guardduty.eu-west-1.amazonaws.com/`, and `s3` its buckets.
 - A target picked by configuration, and a fixed program, reach what you govern
   at the paths and hosts named in that server's `servers.yaml` entry. Values
   are compared, never printed. A configured database reaches every governed
@@ -159,37 +161,43 @@ Two maps are bundled. The **checked map** decides what counts as known, and only
 reader can make a tool count as known. The [unchecked map](#the-unchecked-map) only adds
 warnings for packages the first has no record of.
 
-The checked map describes 946 npm packages and about 41,000 tools. In 730 packages
-the tools are mapped, 69% of them completely. For the others the map gives the
-reason, such as "library, not a server" or "compiled program". It is one release's
-snapshot; servers in it move on.
+The checked map describes 1,203 packages, 946 from npm and 257 from PyPI, and about
+47,000 tools. In 967 packages the tools are mapped, 71% of them completely. For the
+others the map gives the reason, such as "library, not a server" or "compiled
+program". It is one release's snapshot; servers in it move on.
 
-A reader went through 569 of the 730. The other 161 packages (about 6,500 tools)
-hold only what the analyser found. All their tools count as partly known, so none
-of them passes `strict` because of the map.
+A reader went through all PyPI packages and 569 of the 730 mapped npm packages. The
+other 161 (about 6,500 tools) hold only what the analyser found. All their tools
+count as partly known, so none of them passes `strict` because of the map.
 
 ### How good the checked map is
 
-Tested twice, each time on random servers the makers of the map did not know. An
+Tested on random servers whose names the makers of the map did not know. An
 examiner ran them in a sandbox with fake data, sealed the list of what their tools
 did, and only then opened the map. Intervals (95%) come from resampling servers.
 
-| | 2026-12-30, the map in this release | 2026-12-26, an earlier version |
-| --- | --- | --- |
-| Servers, tools, effects seen | 25, 460, 977 | 29, 532, 841 |
-| Real effects the map has | **78.6%** (768 of 977), 61.3–93.4% | 91.4% (769 of 841), 82.3–99.4% |
-| Entries that are right | **92.2%** (295 of 320), 83.8–98.4% | 99.4% (2,428 of 2,443), 98.5–100% |
-| "Complete" tools that miss an observed effect | **0 of 227** | 1.9% (8 of 417), 0.2–4.4% |
+| | PyPI, 2026-12-30 | npm, 2026-12-30 | npm, 2026-12-26, an earlier version |
+| --- | --- | --- | --- |
+| Servers, tools, effects seen | 30, 312, 460 | 25, 460, 977 | 29, 532, 841 |
+| Real effects the map has | **88.0%** (405 of 460), 75.1–96.6% | **78.6%** (768 of 977), 61.3–93.4% | 91.4% (769 of 841), 82.3–99.4% |
+| Entries that are right | **97.9%** (374 of 382), 95.6–99.6% | **92.2%** (295 of 320), 83.8–98.4% | 99.4% (2,428 of 2,443), 98.5–100% |
+| "Complete" tools that miss an observed effect | 24 of 282 (8.5%), 2.8–18.0% | **0 of 227** | 8 of 417 (1.9%), 0.2–4.4% |
 
 How to read it:
 
-- **What the map misses is mostly in packages no reader finished.** 176 of the 206
+- **PyPI: most misses are a difference of label.** The key wrote `net_write` for an
+  AWS "list" call sent by POST and `net_*` for a database client that speaks HTTP;
+  [RECORD.md](../effect-mapper/RECORD.md) calls them `net_read` and `db_*`. With
+  those two rules the map has 97.2% (447 of 460), 93.1–99.8%, and 3 of 282 complete
+  tools miss an effect. The makers had run 28 of these 30 servers in the sandbox
+  themselves. The faults found were corrected afterwards.
+- **npm: what the map misses is mostly in packages no reader finished.** 176 of the 206
   real misses are in seven servers where the map has no entry from a reader. On
   servers with such entries it has 95.3% (662 of 695), on the others 37.6% (106 of
   282). This split was made after the test.
 - Two servers list tools the map does not have at all. For such a tool the draft
   writes nothing, and it stays rejected under `strict`.
-- The goal is 90% found and 95% right. This release does not reach it.
+- The goal is 90% found and 95% right. The npm part does not reach it.
 - A map entry counts as a hit when it says the same thing or something wider, for
   example `<configured>` for the host that configuration picked. In the later test
   the automatic comparison alone gives 70.5% (689 of 977); the examiner settled the

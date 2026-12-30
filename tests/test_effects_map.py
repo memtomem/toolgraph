@@ -20,6 +20,7 @@ from toolgraph.effects.effect_map import (
     EffectMapError,
     load_effect_map,
     map_lines,
+    normalize_package,
     safe_text,
     version_order,
 )
@@ -72,6 +73,11 @@ def test_the_fixture_map_and_the_schema_agree():
         jsonschema.Draft202012Validator(SCHEMA).validate(json.loads(line))
 
 
+def _key(record) -> tuple[str, str]:
+    """As the loader compares packages: PyPI takes `a_b` and `a-b` for one name."""
+    return record["ecosystem"], normalize_package(record["ecosystem"], record["package"])
+
+
 def test_the_bundled_map_is_whole():
     """Every record loads, in order, and none is there twice.
 
@@ -81,7 +87,7 @@ def test_the_bundled_map_is_whole():
     with BUNDLED.open("rb") as handle:
         records = [json.loads(line) for line in map_lines(handle)]
     assert len(records) > 500
-    identities = [(r["ecosystem"], r["package"], r["version"]) for r in records]
+    identities = [(*_key(r), r["version"]) for r in records]
     assert len(set(identities)) == len(identities)
     assert [i[:2] for i in identities] == sorted(i[:2] for i in identities)
     loaded = load_effect_map(None, {i[:2] for i in identities})
@@ -96,7 +102,7 @@ def test_the_bundled_map_is_whole():
 
 def _keys(path) -> list[tuple[str, str]]:
     with path.open("rb") as handle:
-        return [(r["ecosystem"], r["package"]) for r in map(json.loads, map_lines(handle))]
+        return [_key(record) for record in map(json.loads, map_lines(handle))]
 
 
 def test_the_unchecked_map_is_whole_and_claims_nothing():
@@ -104,7 +110,7 @@ def test_the_unchecked_map_is_whole_and_claims_nothing():
     checked = set(_keys(BUNDLED))
     with data.joinpath(UNCHECKED_MAP).open("rb") as handle:
         records = [json.loads(line) for line in map_lines(handle)]
-    keys = [(r["ecosystem"], r["package"]) for r in records]
+    keys = [_key(record) for record in records]
     assert len(keys) > 5000
     assert keys == sorted(set(keys))
     assert not checked & set(keys)

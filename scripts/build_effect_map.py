@@ -64,6 +64,21 @@ MAX_GAP_TEXT = 200
 _AT_LINE = re.compile(r" at [^ ]+:\d+(?::\d+)?$")
 TRIMMED = "some effects were left out for size"
 UNREAD_PROGRAM = "starts a program whose name was not read"
+# boto3 clients whose name is not the first part of the address they call.
+_AWS_ADDRESS = {
+    "accessanalyzer": "access-analyzer",
+    "cloudwatch": "monitoring",
+    "cloudwatch-logs": "logs",
+    "efs": "elasticfilesystem",
+    "elb": "elasticloadbalancing",
+    "elbv2": "elasticloadbalancing",
+    "sagemaker": "api.sagemaker",
+    "ses": "email",
+    "sesv2": "email",
+    "sso-oidc": "oidc",
+    "stepfunctions": "states",
+}
+_AWS_HOST = re.compile(rf"({'|'.join(_AWS_ADDRESS)})((?:\.[a-z0-9-]+)?\.amazonaws\.com)")
 _FIXED_HOST = re.compile(r"(.+):(?:undefined|nan|null)", re.IGNORECASE)
 _NO_SLASH = re.compile(r"(\$(?:TMPDIR|CWD|HOME))(?=[*])")
 
@@ -103,6 +118,9 @@ class Build:
         elif kind.startswith("net_") and (match := _FIXED_HOST.fullmatch(target)):
             self.note("repaired: a port that was never a number", place)
             effect["target"] = match.group(1)
+        elif kind.startswith("net_") and (name := _AWS_HOST.fullmatch(target)):
+            self.note("repaired: an AWS client name, not the service's address", place)
+            effect["target"] = f"{_AWS_ADDRESS[name.group(1)]}{name.group(2)}"
         elif not target.strip() and kind != LOCAL_STATE:
             self.note("widened: an empty target means any", place)
             effect["target"] = "*"

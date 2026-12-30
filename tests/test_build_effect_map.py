@@ -46,11 +46,16 @@ def _build(tmp_path, *records):
     return kept, dict(state.changes)
 
 
+_AWS = "repaired: an AWS client name, not the service's address"
+
+
 @pytest.mark.parametrize(
     "kind,target,becomes,rule",
     [
         ("exec", "tool.exe ^", "tool.exe", "repaired: a line continuation after a program name"),
         ("net_read", "127.0.0.1:NaN", "127.0.0.1", "repaired: a port that was never a number"),
+        ("net_read", "cloudwatch.amazonaws.com", "monitoring.amazonaws.com", _AWS),
+        ("net_write", "ses.eu-west-1.amazonaws.com", "email.eu-west-1.amazonaws.com", _AWS),
         ("net_read", "h.test:8080", "h.test:8080", None),
         (
             "file_write",
