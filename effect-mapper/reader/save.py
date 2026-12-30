@@ -45,7 +45,7 @@ class Verdicts:
         match = re.fullmatch(r"(.+):(\d+)", effect.get("evidence") or "")
         if match is None:
             self.problems.append(f"evidence must be file:line: {given}")
-        elif not match[1].startswith("node_modules/"):
+        elif not match[1].startswith(("node_modules/", "site-packages/")):
             path = self.code / match[1]
             text = path.read_bytes() if path.is_file() else b""
             if len(text.splitlines()) < int(match[2]):
