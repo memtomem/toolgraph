@@ -218,10 +218,10 @@ How to read it:
 
 ### The unchecked map
 
-For thousands of other npm packages there is only what a static analyser found.
-Nobody has read these records, and no server was run to compare them with. This
-release has 22,119 packages: 16,240 with about 317,000 tools, and 5,879 where the
-analyser found none and says why.
+For thousands of other packages there is only what a static analyser found. Nobody
+has read these records, and no server was run to compare them with. This release has
+22,119 npm and 27,765 PyPI packages: 38,282 with about 670,000 tools, and
+11,602 where the analyser found none and says why.
 
 **What it is for:** a warning. If you have a DENY on `~/.ssh` and a tool of such a
 server seems to read any file, the draft says so.
@@ -243,9 +243,11 @@ against the answer keys of two earlier npm tests, with none of the readers' work
 |---|---|---|
 | Real effects it found, on 29 npm servers | 41% (348 of 841) | 20–69% |
 | Real effects it found, on 43 servers of an earlier test | 76% (828 of 1,089) | 59–88% |
-| Entries that are right | about 92% | 87–97% |
+| Real effects it found, on 30 PyPI servers | 79% (361 of 460) | 68–87% |
+| Entries that are right, npm | about 92% | 87–97% |
 
-Most of what it misses is whole servers: it listed no tool for 11 of the 29. Where
+The PyPI analyser was improved after readers had seen most of those 30 servers, so
+expect less on others. Most of what it misses is whole servers: it listed no tool for 11 of the 29. Where
 it listed the tools, it found most of their effects. The last row rests partly on a
 small sample that one examiner judged alone. So read a warning from this map as
 probably right, and no warning as no information.

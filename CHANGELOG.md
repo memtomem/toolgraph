@@ -33,12 +33,12 @@ All notable changes to Toolgraph are documented here.
   a DENY policy stands behind it, so it stays rejected under `strict`. The
   command changes no graph, starts no server and needs no backend. Rows you
   wrote always win, and a new draft replaces only its own rows.
-- A second bundled map covers npm packages no reader has checked yet: 22,119 in this
-  release, from a static analyser alone. It is used only for a package the checked
-  map has no record of, and only to warn: its tools always count as partly known,
-  so they get rows only where a DENY stands behind them, with `confidence: low` and
-  `not checked by a reader yet` in the evidence, and `strict` still rejects them.
-  `--map` replaces both maps.
+- A second bundled map covers packages no reader has checked yet: 22,119 from npm
+  and 27,765 from PyPI in this release, from a static analyser alone. It is used
+  only for a package the checked map has no record of, and only to warn: its tools
+  always count as partly known, so they get rows only where a DENY stands behind
+  them, with `confidence: low` and `not checked by a reader yet` in the evidence, and
+  `strict` still rejects them. `--map` replaces both maps.
 - `effect-mapper/` holds the tools and instructions that made the bundled map: a
   static analyser, a sandbox that records what a server does, and guides for
   readers and runners. `scripts/build_effect_map.py` checks a map, repairs or drops
