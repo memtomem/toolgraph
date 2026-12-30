@@ -22,7 +22,8 @@ def ask(row: dict) -> str:
     output = WORK / "lists" / f"{slug(row['name'])}.json"
     if output.exists():
         return "had a list"
-    command = [sys.executable, RECORDER, "--package", f"{row['name']}@{row['version']}"]
+    source = "pypi:" if row.get("ecosystem") == "pypi" else ""
+    command = [sys.executable, RECORDER, "--package", f"{source}{row['name']}@{row['version']}"]
     with suppress(subprocess.TimeoutExpired):
         subprocess.run(
             [*command, "--list", "--clean", "--out", output], capture_output=True, timeout=170

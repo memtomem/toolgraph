@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""fetch.py names.txt [--limit N]
+"""fetch.py names.txt [--pypi] [--limit N]
 
-Downloads the latest version of each npm package named in the file (one a line),
-checks the archive against the registry's sha512, unpacks it into work/pkgs/ and
-writes work/corpus.json. Nothing is installed and no package code runs.
+Downloads the latest version of each package named in the file (one a line), from
+npm or with --pypi from PyPI, checks the archive against the registry's digest,
+unpacks it into work/pkgs/ and writes work/corpus.json. Nothing is installed and
+no package code runs. Use one work folder per registry: names can be in both.
 """
 
 import argparse
@@ -16,12 +17,14 @@ import shutil
 import tarfile
 import urllib.parse
 import urllib.request
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from work import WORK, slug
 
 MAX_UNPACKED = 120_000_000
+PYPI_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?")
 NAME = re.compile(r"(@[a-z0-9_~-][a-z0-9._~-]*/)?[A-Za-z0-9~-][A-Za-z0-9._~-]*")
 
 
@@ -49,6 +52,59 @@ def unpack(archive: bytes, target: Path) -> None:
         top[0].rename(staging / "package")
     shutil.rmtree(target, ignore_errors=True)
     staging.rename(target)
+
+
+def unpack_wheel(archive: bytes, target: Path) -> None:
+    """The wheel's files as ``target/package``, as they land in site-packages."""
+    staging = target.with_name(target.name + ".part")
+    shutil.rmtree(staging, ignore_errors=True)
+    (staging / "package").mkdir(parents=True)
+    with zipfile.ZipFile(io.BytesIO(archive)) as wheel:
+        if sum(item.file_size for item in wheel.infolist()) > MAX_UNPACKED:
+            raise ValueError("too large unpacked")
+        wheel.extractall(staging / "package")  # drops "..", drives and leading slashes
+    shutil.rmtree(target, ignore_errors=True)
+    staging.rename(target)
+
+
+def pick_file(files: list[dict]) -> dict:
+    """A wheel that installs on 64-bit Linux, a pure one first, else the source archive."""
+    wheels = [f for f in files if f["packagetype"] == "bdist_wheel"]
+    for fits in (r"-none-any\.whl$", r"(manylinux|linux)[^-]*x86_64\.whl$"):
+        if found := [f for f in wheels if re.search(fits, f["filename"])]:
+            return found[-1]
+    source = [f for f in files if f["packagetype"] == "sdist" and f["filename"].endswith("gz")]
+    if not source:
+        raise ValueError("no wheel for Linux and no source archive")
+    return source[0]
+
+
+def pypi_weekly_downloads(name: str) -> int | None:
+    try:
+        found = json.loads(get(f"https://pypistats.org/api/packages/{name.lower()}/recent"))
+        return found["data"]["last_week"]
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def fetch_pypi(name: str) -> dict:
+    row = {"name": name, "ecosystem": "pypi"}
+    try:
+        meta = json.loads(get(f"https://pypi.org/pypi/{name}/json"))
+        row["version"] = meta["info"]["version"]
+        file = pick_file(meta["urls"])
+        archive = get(file["url"])
+        digest = hashlib.sha256(archive)
+        if digest.hexdigest() != file["digests"]["sha256"]:
+            raise ValueError("the archive does not match the registry's digest")
+        row["integrity"] = "sha256-" + base64.b64encode(digest.digest()).decode()
+        row["file"] = file["filename"]
+        row["weekly"] = pypi_weekly_downloads(name)
+        put = unpack_wheel if file["packagetype"] == "bdist_wheel" else unpack
+        put(archive, WORK / "pkgs" / slug(name))
+    except (OSError, ValueError, KeyError, tarfile.TarError, zipfile.BadZipFile) as exc:
+        row["skip"] = f"{type(exc).__name__}: {exc}"[:200]
+    return row
 
 
 def weekly_downloads(name: str) -> int | None:
@@ -80,17 +136,19 @@ def fetch(name: str) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[2])
     parser.add_argument("names", type=Path)
+    parser.add_argument("--pypi", action="store_true")
     parser.add_argument("--limit", type=int)
     args = parser.parse_args()
     names = list(dict.fromkeys(args.names.read_text(encoding="utf-8").split()))[: args.limit]
-    if bad := [name for name in names if not NAME.fullmatch(name)]:
-        raise SystemExit(f"not npm package names: {bad[:5]}")
+    pattern, one, where = (PYPI_NAME, fetch_pypi, "PyPI") if args.pypi else (NAME, fetch, "npm")
+    if bad := [name for name in names if not pattern.fullmatch(name)]:
+        raise SystemExit(f"not {where} package names: {bad[:5]}")
     corpus = WORK / "corpus.json"
     rows = {}
     if corpus.exists():
         rows = {row["name"]: row for row in json.loads(corpus.read_text(encoding="utf-8"))}
     with ThreadPoolExecutor(8) as pool:
-        for row in pool.map(fetch, names):
+        for row in pool.map(one, names):
             rows[row["name"]] = row
             if "skip" in row:
                 print(f"skipped {row['name']}: {row['skip']}")

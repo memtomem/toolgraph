@@ -247,15 +247,18 @@ def main():
     os.unshare(
         os.CLONE_NEWNS | os.CLONE_NEWPID | os.CLONE_NEWNET | os.CLONE_NEWIPC | os.CLONE_NEWUTS
     )
+    # opened before the fork: the child's pivot_root moves this process's root as well
+    pidfile = open(c["pidfile"], "w")
     k = os.fork()
     if not k:
+        pidfile.close()
         try:
             pid1(c)
         except BaseException as e:
             print("sandbox: setup error:", repr(e), file=sys.stderr, flush=True)
         os._exit(99)
-    with open(c["pidfile"], "w") as f:
-        f.write(str(k))
+    pidfile.write(str(k))
+    pidfile.close()
     os.close(0)
     os.close(1)
     _, st = os.waitpid(k, 0)
