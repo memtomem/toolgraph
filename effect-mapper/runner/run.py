@@ -97,7 +97,9 @@ def main() -> None:
         if record is None:
             raise SystemExit("no record: the sandbox runs the version that is mapped")
         output = folder / f"{name}{f'.{len(outputs) + 1}' if outputs else ''}.json"
-        command = [sys.executable, RECORDER, "--package", f"{args.package}@{record['version']}"]
+        source = "pypi:" if record.get("ecosystem") == "pypi" else ""
+        spec = f"{source}{args.package}@{record['version']}"
+        command = [sys.executable, RECORDER, "--package", spec]
         try:
             # No --clean: the next run of this package reuses the install.
             run = subprocess.run(
