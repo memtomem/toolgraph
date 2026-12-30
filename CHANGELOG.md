@@ -25,8 +25,9 @@ All notable changes to Toolgraph are documented here.
   `data_access` rows for public MCP servers, taken from an effect map: what each
   tool of a published package version reads, writes, sends and runs, with
   `file:line` evidence (ADR-0019, Proposed; `docs/effects.md`). The bundled map
-  describes 946 npm packages, 730 of them with their tools (99.4% of its entries
-  right and 91.4% of real effects found in a blind test); `--map` replaces it
+  describes 946 npm packages, 730 of them with their tools; a reader went through
+  569 of those. In a blind test 92.2% of its entries were right and it had 78.6% of
+  the real effects; no tool it calls completely known missed one. `--map` replaces it
   with a plain or gzip file, and `contracts/effect-map.schema.json` describes the
   format. A tool gets a row for every effect only when the map knows it completely,
   for the exact version `servers.yaml` pins; any other tool gets a row only where

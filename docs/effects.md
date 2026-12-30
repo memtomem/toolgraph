@@ -155,8 +155,8 @@ but `ingest-manifest` refuses a file that names a tool no crawl has seen.
 
 ## The map
 
-Two maps are bundled. The **checked map** decides what counts as known: a reader
-went through its records. The [unchecked map](#the-unchecked-map) only adds
+Two maps are bundled. The **checked map** decides what counts as known, and only a
+reader can make a tool count as known. The [unchecked map](#the-unchecked-map) only adds
 warnings for packages the first has no record of.
 
 The checked map describes 946 npm packages and about 41,000 tools. In 730 packages
@@ -164,38 +164,39 @@ the tools are mapped, 69% of them completely. For the others the map gives the
 reason, such as "library, not a server" or "compiled program". It is one release's
 snapshot; servers in it move on.
 
+A reader went through 569 of the 730. The other 161 packages (about 6,500 tools)
+hold only what the analyser found. All their tools count as partly known, so none
+of them passes `strict` because of the map.
+
 ### How good the checked map is
 
-Measured on 2026-12-26 on a random sample of mapped servers. The map's makers did
-not know which ones would be tested. An examiner
-ran 29 servers in a sandbox with fake data, sealed the list of what their tools
-did (532 tools, 841 effects), and only then opened the finished map
-(`sha256` of the unpacked file `8a4bbccf…b829`).
+Tested twice, each time on random servers the makers of the map did not know. An
+examiner ran them in a sandbox with fake data, sealed the list of what their tools
+did, and only then opened the map. Intervals (95%) come from resampling servers.
 
-| | Result | 95% interval |
+| | 2026-12-30, the map in this release | 2026-12-26, an earlier version |
 | --- | --- | --- |
-| Entries that are right | 99.4% (2,428 of 2,443) | 98.5–100% |
-| Real effects the map has | 91.4% (769 of 841) | 82.3–99.4% |
-| The same, without 51 faulty rows in the answer key | 97.3% (769 of 790) | 95.4–99.4% |
-| "Complete" tools that miss an observed effect | 1.9% (8 of 417) | 0.2–4.4% |
+| Servers, tools, effects seen | 25, 460, 977 | 29, 532, 841 |
+| Real effects the map has | **78.6%** (768 of 977), 61.3–93.4% | 91.4% (769 of 841), 82.3–99.4% |
+| Entries that are right | **92.2%** (295 of 320), 83.8–98.4% | 99.4% (2,428 of 2,443), 98.5–100% |
+| "Complete" tools that miss an observed effect | **0 of 227** | 1.9% (8 of 417), 0.2–4.4% |
 
 How to read it:
 
-- 50 of the 51 faulty rows are reads of a folder the examiner had mounted. The
-  key was not changed after sealing, so both figures are given.
+- **What the map misses is mostly in packages no reader finished.** 176 of the 206
+  real misses are in seven servers where the map has no entry from a reader. On
+  servers with such entries it has 95.3% (662 of 695), on the others 37.6% (106 of
+  282). This split was made after the test.
+- Two servers list tools the map does not have at all. For such a tool the draft
+  writes nothing, and it stays rejected under `strict`.
+- The goal is 90% found and 95% right. This release does not reach it.
 - A map entry counts as a hit when it says the same thing or something wider, for
-  example `<configured>` for the host that configuration picked. Counting only
-  identical targets gives 68.8% as sealed.
-- Many of these servers had also been run in the same sandbox, with other inputs,
-  while the map was made. Without the entries that came from those runs, 97.3%
-  becomes 94.6%.
-- 12 more entries could not be judged. A conditional effect, such as telemetry
-  that a setting turns off, counts as right.
-- It holds for the file named above. The records of 38 packages were corrected
-  after the test, and the corrected file was not tested again.
+  example `<configured>` for the host that configuration picked. In the later test
+  the automatic comparison alone gives 70.5% (689 of 977); the examiner settled the
+  rest by hand, some of it after opening the map.
+- Each test had one examiner and few servers, so the intervals are wide.
 - It holds for servers that start in a sandbox. Servers that need a desktop app,
-  a device or a real account could not be tested, and packages no reader has
-  checked are marked partly known throughout.
+  a device or a real account could not be tested.
 
 ### The unchecked map
 
