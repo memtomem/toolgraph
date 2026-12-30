@@ -122,7 +122,8 @@ def wants_mcp_1(site, name):
         if re.sub(r"[-_.]+", "_", dist).lower() == norm:
             for line in open(record, encoding="utf-8"):
                 path = os.path.join(site, line.split(",")[0])
-                if path.endswith(".py") and os.path.isfile(path):
+                in_tests = {"test", "tests"} & set(line.split("/")[:-1])
+                if path.endswith(".py") and not in_tests and os.path.isfile(path):
                     with open(path, "rb") as f:
                         if MCP_1_ONLY.search(f.read()):
                             return True

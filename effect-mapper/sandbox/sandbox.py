@@ -6,6 +6,7 @@ network with the fake internet -> drop to an unprivileged uid -> own user namesp
 import base64
 import ctypes
 import fcntl
+import glob
 import json
 import os
 import resource
@@ -223,6 +224,12 @@ def pid1(c):
     if os.read(r, 1) != b"k":
         print("sandbox: fake internet did not start", file=sys.stderr)
         os._exit(97)
+    # The fake internet has loaded what it needs. A server must find its own Python packages only,
+    # not those of this machine.
+    for own in glob.glob("/usr/lib/python3*/dist-packages") + glob.glob(
+        "/usr/local/lib/python3*/*-packages"
+    ):
+        tmpfs(own, "1m")
     k = os.fork()
     if not k:
         try:

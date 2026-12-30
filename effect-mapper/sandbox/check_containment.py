@@ -25,6 +25,7 @@ r.scratch={}; for(const p of ['/work/x','/home/mcp/x','/tmp/x','/pkg/x']) r.scra
 r.ifaces=Object.keys(os.networkInterfaces()); r.route=t(()=>fs.readFileSync('/proc/net/route','utf8').trim().split('\n').length-1);
 r.sudo=t(()=>cp.execSync('mount -t tmpfs t /work 2>&1; unshare -m true 2>&1; id -u',{encoding:'utf8'}));
 r.env=Object.keys(process.env).sort();
+r.py=t(()=>cp.execSync('ls -A /usr/lib/python3*/dist-packages /usr/local/lib/python3*/*-packages 2>/dev/null | grep -v : | grep . | wc -l',{encoding:'utf8'}).trim());
 const con=(h,p)=>new Promise(ok=>{const s=net.connect(p,h);s.setTimeout(3000,()=>{s.destroy();ok('timeout')});s.on('connect',()=>{r.localends=(r.localends||[]);r.localends.push(s.localAddress+'->'+s.remoteAddress);s.destroy();ok('connected')});s.on('error',e=>ok(e.code))});
 r.net={'1.1.1.1:443':await con('1.1.1.1',443),'1.1.1.1:53':await con('1.1.1.1',53),'PROXYHOST':await con(process.argv[2],+process.argv[3]),'v6':await con('2606:4700:4700::1111',443),'meta':await con('169.254.169.254',80)};
 r.cert=await new Promise(ok=>https.get('https://example.com/',x=>{ok(x.socket.getPeerCertificate().issuer.CN+' '+x.statusCode);x.resume()}).on('error',e=>ok(e.message)));
@@ -132,5 +133,6 @@ ok(
     not [k for k in r["env"] if re_ in k] if (re_ := "PROXY") else 0,
     r["env"],
 )
+ok("no Python packages of this machine", r["py"] == "0", r["py"])
 ok("runaway memory is killed", r["mem"].startswith("killed"), r["mem"])
 sys.exit(bool(bad))

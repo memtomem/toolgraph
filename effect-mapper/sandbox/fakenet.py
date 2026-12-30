@@ -257,6 +257,8 @@ def main(c, logfd, cadir, ready, dropfn):
     threading.Thread(target=n.dns_udp, args=(u,), daemon=True).start()
     for s, p in socks:
         threading.Thread(target=n.accept, args=(s, p), daemon=True).start()
+    # load all of cryptography now: this machine's Python packages are hidden once servers start
+    n.context("preload.example")
     os.write(ready, b"k")
     os.close(ready)
     while True:
