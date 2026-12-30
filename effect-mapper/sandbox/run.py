@@ -110,6 +110,9 @@ MCP_1_ONLY = re.compile(
     rb"mcp\.server\.fastmcp|from mcp\.server import [^\n]*\bFastMCP\b"
     rb"|@[\w.]+\.(?:list_tools|call_tool|list_prompts|list_resources)\(\)"
 )
+NEEDS_MCP_2 = re.compile(
+    r"^Requires-Dist: mcp(?:\[[^\]]*\])?[^;\n]*(?:>=|==|~=|>) ?2", re.MULTILINE | re.IGNORECASE
+)
 
 
 def wants_mcp_1(site, name):
@@ -120,6 +123,9 @@ def wants_mcp_1(site, name):
     for record in glob.glob(site + "/*.dist-info/RECORD"):
         dist = os.path.basename(os.path.dirname(record))[:-10].rsplit("-", 1)[0]
         if re.sub(r"[-_.]+", "_", dist).lower() == norm:
+            with open(os.path.join(os.path.dirname(record), "METADATA"), encoding="utf-8") as f:
+                if NEEDS_MCP_2.search(f.read()):
+                    return False
             for line in open(record, encoding="utf-8"):
                 path = os.path.join(site, line.split(",")[0])
                 in_tests = {"test", "tests"} & set(line.split("/")[:-1])
