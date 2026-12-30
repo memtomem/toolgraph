@@ -14,5 +14,7 @@ if len(sys.argv) != 2:
     raise SystemExit(__doc__)
 for start in (WORK / "sandbox" / "installs", WORK / "sandbox" / "runs"):
     mark = "@" if start.name == "installs" else "-"
-    for folder in glob.glob(glob.escape(str(start / f"{slug(sys.argv[1])}{mark}")) + "*"):
-        shutil.rmtree(folder, ignore_errors=True)
+    for prefix in ("", "pypi__"):
+        name = f"{prefix}{slug(sys.argv[1])}{mark}"
+        for folder in glob.glob(glob.escape(str(start / name)) + "*"):
+            shutil.rmtree(folder, ignore_errors=True)
