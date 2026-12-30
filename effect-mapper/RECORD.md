@@ -19,7 +19,7 @@ filling it in.
 | `file_read`, `file_write` | Writing includes create, change, move and delete. |
 | `net_read` | HTTP GET, HEAD, OPTIONS; gRPC get, list, search. |
 | `net_write` | Every other send. A search or GraphQL query by POST is a `net_write`: the rule is the method, because the body leaves the machine. |
-| `db_read`, `db_write` | A database reached through a driver. |
+| `db_read`, `db_write` | A database reached through a driver. A client library that speaks HTTP (Elasticsearch, OpenSearch, ClickHouse, InfluxDB) is a driver too. |
 | `exec` | Starts a program. |
 | `env_read` | Reads an environment variable. |
 | `local_state` | Memory only, not an outside effect. Optional. |
