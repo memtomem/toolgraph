@@ -18,6 +18,7 @@ from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from toolgraph.artifact_safety import display_resource
+from toolgraph.effects.evidence import PARTIAL, drafted_coverage
 from toolgraph.graph import queries
 from toolgraph.graph.driver import acquire_readonly_session, read_session, session
 from toolgraph.graph.queries import resolve_tool_refs
@@ -530,6 +531,32 @@ def _validate_manifest(
                 )
                 continue
         resolved_exceptions.append((exc.agent, key, resource_uri, exc.policy, exc.reason))
+
+    # ADR-0019: a row drafted from a partly known tool is safe only while a
+    # DENY stands behind it. Were that DENY removed and the row kept, the tool
+    # would count as mapped and `strict` would admit it. Last entry wins here
+    # as it does below, so a person's row for the same edge decides.
+    final_access = {row[:3]: row[3] for row in resolved_access}
+    from_partial: dict[str, set[str] | None] = {}  # tool key -> uris; None once a row is not
+    for (key, _, uri), prov in final_access.items():
+        uris = from_partial.setdefault(key, set())
+        if drafted_coverage(prov["source"], prov["evidence"]) != PARTIAL:
+            from_partial[key] = None
+        elif uris is not None:
+            uris.add(uri)
+    deny_resources = set().union(*(policy_resources.get(p, set()) for p in deny_policies))
+    deny_tools = set().union(*(policy_tools.get(p, set()) for p in deny_policies))
+    for key, uris in sorted(from_partial.items()):
+        if (
+            uris is not None
+            and key not in deny_tools
+            and not any({uri, *_ancestors(uri)} & deny_resources for uri in uris)
+        ):
+            warnings.append(
+                f"DATA_ACCESS: every row of tool {key!r} was drafted from a partly known "
+                f"tool, and none leads to a DENY policy any more — rerun "
+                f"`toolgraph effects draft`, or delete the rows"
+            )
 
     # ADR-0002 drift contract: a ref can resolve to a Tool node that no
     # server currently exposes (the loader keeps governed tools so a DENY

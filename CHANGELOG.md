@@ -21,6 +21,32 @@ All notable changes to Toolgraph are documented here.
 
 ### Added
 
+- `toolgraph effects draft` writes a complete governance file with drafted
+  `data_access` rows for public MCP servers, taken from an effect map: what each
+  tool of a published package version reads, writes, sends and runs, with
+  `file:line` evidence (ADR-0019, Proposed; `docs/effects.md`). The bundled map
+  describes 946 npm and 257 PyPI packages, 967 of them with their tools; `docs/effects.md`
+  says how it did in blind tests and which records no reader has finished. `--map` replaces it
+  with a plain or gzip file, and `contracts/effect-map.schema.json` describes the
+  format. A tool gets a row for every effect only when the map knows it completely,
+  for the exact version `servers.yaml` pins; any other tool gets a row only where
+  a DENY policy stands behind it, so it stays rejected under `strict`. The
+  command changes no graph, starts no server and needs no backend. Rows you
+  wrote always win, and a new draft replaces only its own rows.
+- A second bundled map covers packages no reader has checked yet: 22,119 from npm
+  and 27,765 from PyPI in this release, from a static analyser alone. It is used
+  only for a package the checked map has no record of, and only to warn: its tools
+  always count as partly known, so they get rows only where a DENY stands behind
+  them, with `confidence: low` and `not checked by a reader yet` in the evidence, and
+  `strict` still rejects them. `--map` replaces both maps.
+- `effect-mapper/` holds the tools and instructions that made the bundled map: a
+  static analyser, a sandbox that records what a server does, and guides for
+  readers and runners. `scripts/build_effect_map.py` checks a map, repairs or drops
+  what the loader would refuse, prints what it changed, and writes the bundled
+  files. Neither is in the wheel.
+- `ingest-manifest`, `--dry-run` and `policy impact` reject a manifest in which
+  all rows of a tool were drafted from a partly known tool and none leads to a
+  DENY any more. Manifests without such drafted rows are unaffected.
 - `toolgraph worksheet` prints, as Markdown, what the crawls stored and what
   is authored on it (#157): each server with the transport of its last crawl
   and whether that transport starts a local process, each exposed tool with its

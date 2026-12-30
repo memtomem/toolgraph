@@ -1,0 +1,342 @@
+{
+ "ecosystem": "npm",
+ "package": "@gongrzhe/server-gmail-autoauth-mcp",
+ "status": "mapped",
+ "reason": null,
+ "startup": null,
+ "tools": [
+  {
+   "name": "send_email",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "attachments",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "net_write",
+     "target": "gmail.googleapis.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "draft_email",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "attachments",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "net_write",
+     "target": "gmail.googleapis.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "read_email",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gmail.googleapis.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "search_emails",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gmail.googleapis.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "list_email_labels",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gmail.googleapis.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "list_filters",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gmail.googleapis.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_filter",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gmail.googleapis.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "modify_email",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "gmail.googleapis.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "delete_email",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "gmail.googleapis.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "batch_modify_emails",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "gmail.googleapis.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "batch_delete_emails",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "gmail.googleapis.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "create_label",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "gmail.googleapis.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "create_filter",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "gmail.googleapis.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "delete_filter",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "gmail.googleapis.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "create_filter_from_template",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "gmail.googleapis.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "update_label",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gmail.googleapis.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "net_write",
+     "target": "gmail.googleapis.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "delete_label",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gmail.googleapis.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "net_write",
+     "target": "gmail.googleapis.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_or_create_label",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gmail.googleapis.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "net_write",
+     "target": "gmail.googleapis.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "download_attachment",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "gmail.googleapis.com",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_write",
+     "target": "{path}",
+     "param": "savePath",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  }
+ ]
+}

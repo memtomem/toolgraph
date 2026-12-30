@@ -1,0 +1,38 @@
+{
+ "setup": [
+  "git init -q -b main repo && cd repo && git config user.email a@example.test && git config user.name A && echo 1 > a.txt && git add . && git commit -qm one && git remote add origin https://git.example.org/x/y.git && echo 2 > a.txt"
+ ],
+ "calls": [
+  {
+   "tool": "git_add",
+   "arguments": {
+    "path": "${CWD}/repo",
+    "paths": [
+     "a.txt"
+    ]
+   }
+  },
+  {
+   "tool": "git_commit",
+   "arguments": {
+    "path": "${CWD}/repo",
+    "message": "two"
+   }
+  },
+  {
+   "tool": "git_clone",
+   "arguments": {
+    "url": "https://git.example.org/x/y.git",
+    "path": "${CWD}/clone"
+   }
+  },
+  {
+   "tool": "git_push",
+   "arguments": {
+    "path": "${CWD}/repo",
+    "remote": "origin",
+    "branch": "main"
+   }
+  }
+ ]
+}

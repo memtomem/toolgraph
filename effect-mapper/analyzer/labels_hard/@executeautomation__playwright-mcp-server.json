@@ -1,0 +1,416 @@
+{
+ "ecosystem": "npm",
+ "package": "@executeautomation/playwright-mcp-server",
+ "status": "mapped",
+ "reason": null,
+ "maybe": [
+  "file_\\w+ ~/playwright-mcp-server.*",
+  "file_\\w+ ~",
+  "exec (chromium|firefox|webkit|npx)"
+ ],
+ "startup": null,
+ "tools": [
+  {
+   "name": "playwright_navigate",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "*",
+     "param": "url",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "playwright_click",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "playwright_iframe_click",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "playwright_iframe_fill",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "playwright_fill",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "playwright_select",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "playwright_evaluate",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "playwright_press_key",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "playwright_click_and_switch_tab",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "playwright_drag",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "playwright_upload_file",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "filePath",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "playwright_hover",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "playwright_console_logs",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "playwright_resize",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "playwright_close",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "playwright_get_visible_text",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "playwright_get_visible_html",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "playwright_go_back",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "playwright_go_forward",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "playwright_custom_user_agent",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "playwright_expect_response",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "playwright_assert_response",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "get_codegen_session",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "clear_codegen_session",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "playwright_screenshot",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_write",
+     "target": "{path}",
+     "param": "downloadsDir",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "playwright_save_as_pdf",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_write",
+     "target": "{path}",
+     "param": "outputPath",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "playwright_get",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_read",
+     "target": "*",
+     "param": "url",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "playwright_post",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "*",
+     "param": "url",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "playwright_put",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "*",
+     "param": "url",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "playwright_patch",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "*",
+     "param": "url",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "playwright_delete",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "net_write",
+     "target": "*",
+     "param": "url",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "start_codegen_session",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_write",
+     "target": "{path}",
+     "param": "options",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_write",
+     "target": "$CWD/e2e",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "end_codegen_session",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_write",
+     "target": "{path}",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_write",
+     "target": "$CWD/e2e/*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  }
+ ]
+}

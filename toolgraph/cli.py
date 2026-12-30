@@ -48,6 +48,7 @@ from toolgraph.crawler.crawl import (
     load_servers_config,
     spec_label,
 )
+from toolgraph.effects.workflow import DraftRequest, draft_text, run_draft
 from toolgraph.error_text import describe_error
 from toolgraph.errors import ContractError
 from toolgraph.graph import driver, loader, queries, schema, selector
@@ -170,9 +171,14 @@ example_app = typer.Typer(
     add_completion=False,
     help="Create a self-contained local quickstart.",
 )
+effects_app = typer.Typer(
+    add_completion=False,
+    help="Draft data_access rows from a map of what public MCP servers do.",
+)
 app.add_typer(review_candidates_app, name="review-candidates")
 app.add_typer(policy_app, name="policy")
 app.add_typer(example_app, name="example")
+app.add_typer(effects_app, name="effects")
 
 
 def _os_reason(exc: OSError) -> str:
@@ -1344,6 +1350,53 @@ def policy_propose(
         )
     else:
         typer.echo(rendered, nl=False)
+
+
+@effects_app.command("draft")
+def effects_draft(
+    servers: Path = typer.Option(None, help="Path to servers.yaml (defaults to config)."),
+    governance: Path = typer.Option(None, help="Path to governance.yaml (defaults to config)."),
+    output: Path = typer.Option(
+        ..., "--output", "-o", help="Private destination for the complete drafted manifest."
+    ),
+    map_path: Path | None = typer.Option(
+        None, "--map", help="Effect map (JSON Lines) to use instead of the bundled one."
+    ),
+    check_names: bool = typer.Option(
+        True,
+        "--check-names/--no-check-names",
+        help="Check tool names against the crawled graph when one is configured.",
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Emit the report as JSON."),
+) -> None:
+    """Draft data_access rows for known servers; writes a file, never the graph.
+
+    The output is your whole governance file plus rows with provenance
+    `source: inferred`. Review it, then run `ingest-manifest` on it: nothing
+    counts until you do. A tool the map knows only in part gets no row, unless
+    the row leads to one of your DENY policies.
+    """
+    # Not ``config.settings``: reading it needs a backend, and a draft does not.
+    defaults = config.Settings(backend="ladybug", db_path=Path())
+    request = DraftRequest(
+        servers=servers or defaults.servers_config,
+        governance=governance or defaults.governance_config,
+        output=output,
+        map_path=map_path,
+        check_names=check_names,
+    )
+    try:
+        report = run_draft(request)
+    except ValidationError as exc:
+        # Only the two operator files are validated here; their errors name a
+        # field and never a value, whichever model they come from.
+        _fail(exc, Governance if exc.title == Governance.__name__ else ServersConfig)
+    except (RuntimeError, OSError, ValueError, yaml.YAMLError) as exc:
+        _fail(exc)
+    if json_output:
+        typer.echo(json.dumps(report, indent=2))
+    else:
+        typer.echo(draft_text(report), nl=False)
 
 
 @review_candidates_app.command("list")

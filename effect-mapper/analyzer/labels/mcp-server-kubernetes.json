@@ -1,0 +1,392 @@
+{
+ "ecosystem": "npm",
+ "package": "mcp-server-kubernetes",
+ "status": "mapped",
+ "reason": null,
+ "startup": null,
+ "tools": [
+  {
+   "name": "kubectl_context",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "kubectl",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "kubectl_get",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "kubectl",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "kubectl_describe",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "kubectl",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "kubectl_logs",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "kubectl",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "kubectl_rollout",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "kubectl",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "kubectl_generic",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "kubectl",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "explain_resource",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "kubectl",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "list_api_resources",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "kubectl",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "port_forward",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "kubectl",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "kubectl_scale",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "kubectl",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "exec_in_pod",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "kubectl",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "node_management",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "kubectl",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "kubectl_apply",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "kubectl",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_write",
+     "target": "$TMPDIR/mcp-k8s-*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "kubectl_create",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "kubectl",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_write",
+     "target": "$TMPDIR/mcp-k8s-*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "kubectl_delete",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "kubectl",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_write",
+     "target": "$TMPDIR/mcp-k8s-*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "kubectl_patch",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "kubectl",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_write",
+     "target": "$TMPDIR/mcp-k8s-*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "install_helm_chart",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "helm",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_write",
+     "target": "$TMPDIR/mcp-k8s-*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_write",
+     "target": "$TMPDIR/mcp-k8s-helm-*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "exec",
+     "target": "kubectl",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "upgrade_helm_chart",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "helm",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_write",
+     "target": "$TMPDIR/mcp-k8s-*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_write",
+     "target": "$TMPDIR/mcp-k8s-helm-*",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "uninstall_helm_chart",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "helm",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "ping",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "stop_port_forward",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "kubectl_reconnect",
+   "coverage": "complete",
+   "skip": true,
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "cleanup",
+   "coverage": "complete",
+   "skip": true,
+   "gaps": [],
+   "effects": []
+  }
+ ]
+}

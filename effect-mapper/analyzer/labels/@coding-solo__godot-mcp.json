@@ -1,0 +1,209 @@
+{
+ "ecosystem": "npm",
+ "package": "@coding-solo/godot-mcp",
+ "status": "mapped",
+ "reason": null,
+ "startup": null,
+ "tools": [
+  {
+   "name": "launch_editor",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "godot",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "run_project",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "godot",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_godot_version",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "godot",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "create_scene",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "godot",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "add_node",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "godot",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "load_sprite",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "godot",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "export_mesh_library",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "godot",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "save_scene",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "godot",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_uid",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "godot",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "update_project_uids",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "godot",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_debug_output",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "stop_project",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": []
+  },
+  {
+   "name": "list_projects",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "directory",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  },
+  {
+   "name": "get_project_info",
+   "coverage": "complete",
+   "gaps": [],
+   "effects": [
+    {
+     "kind": "exec",
+     "target": "godot",
+     "param": null,
+     "evidence": null,
+     "how": "read",
+     "note": null
+    },
+    {
+     "kind": "file_read",
+     "target": "{path}",
+     "param": "projectPath",
+     "evidence": null,
+     "how": "read",
+     "note": null
+    }
+   ]
+  }
+ ]
+}
