@@ -10,6 +10,7 @@ fixes.json:
          "add": [EFFECT], "drop": [{"kind": K, "target": T}],
          "set": [EFFECT],                       replaces all effects
          "coverage": "complete" | "partial" | "unknown", "gaps": [...]}},
+     "startup": {"add": [...], "drop": [...], "set": [...]},
      "remove_tools": [names],
      "checked": [names or patterns read and confirmed as they are]}
 
@@ -56,25 +57,29 @@ class Verdicts:
         blank = {"name": name, "coverage": "unknown", "gaps": ["not read"], "effects": []}
         return self.tools.setdefault(name, blank)
 
-    def apply(self, name: str, fix: dict) -> None:
-        tool = self.blank(name)
+    def changed(self, effects: list[dict], fix: dict) -> list[dict]:
         if "set" in fix:
-            tool["effects"] = [self.effect(effect) for effect in fix["set"]]
+            effects = [self.effect(effect) for effect in fix["set"]]
         for drop in fix.get("drop", []):
-            tool["effects"] = [
+            effects = [
                 effect
-                for effect in tool["effects"]
+                for effect in effects
                 if effect["kind"] != drop["kind"]
                 or drop.get("target") not in (None, effect["target"])
             ]
         for given in fix.get("add", []):
             effect = self.effect(given)
-            same = [effect[key] for key in ("kind", "target", "param")]
-            tool["effects"] = [
+            same = [effect.get(key) for key in ("kind", "target", "param")]
+            effects = [
                 other
-                for other in tool["effects"]
+                for other in effects
                 if [other["kind"], other["target"], other.get("param")] != same
             ] + [effect]
+        return effects
+
+    def apply(self, name: str, fix: dict) -> None:
+        tool = self.blank(name)
+        tool["effects"] = self.changed(tool["effects"], fix)
         tool["coverage"] = fix.get("coverage", tool["coverage"])
         if "gaps" in fix or fix.get("coverage") == "complete":
             tool["gaps"] = fix.get("gaps", [])
@@ -116,6 +121,7 @@ def main() -> None:
         for tool in tools.values()
         if tool["coverage"] == "complete" and tool.get("gaps")
     ]
+    record["startup"] = verdicts.changed(record.get("startup") or [], fixes.get("startup", {}))
     if verdicts.problems:
         raise SystemExit("NOT SAVED:\n" + "\n".join(verdicts.problems[:20]))
 

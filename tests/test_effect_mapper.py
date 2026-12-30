@@ -63,6 +63,15 @@ def test_only_what_a_reader_saved_is_complete(work):
     }
 
 
+def test_a_reader_corrects_what_happens_at_startup(work):
+    log = {"kind": "file_write", "target": "~/.demo/log", "evidence": "index.js:1"}
+    assert _save(work, {"startup": {"add": [log]}}).returncode == 0
+    saved = json.loads((work / "maps" / "read" / "@demo__files.json").read_text(encoding="utf-8"))
+    assert [(e["target"], e["how"]) for e in saved["startup"]] == [("~/.demo/log", "read")]
+    refused = _save(work, {"startup": {"add": [log | {"evidence": "index.js:9"}]}})
+    assert "does not exist" in refused.stderr
+
+
 @pytest.mark.parametrize(
     "fix,problem",
     [
