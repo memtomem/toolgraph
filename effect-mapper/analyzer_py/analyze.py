@@ -1251,12 +1251,19 @@ def analyze_safe(folder, deps=None, real=None, meta=None, slices=None):
                     folder, meta, f"analyzer error: {type(exc).__name__}: {exc}"[:300]
                 )
 
-    gc.set_threshold(200_000, 20, 100)
-    sys.setrecursionlimit(60_000)
-    threading.stack_size(256 * 1024 * 1024)
-    t = threading.Thread(target=work)
-    t.start()
-    t.join()
+    # settings of the whole process: a caller gets its own back
+    before = gc.get_threshold(), sys.getrecursionlimit(), threading.stack_size()
+    try:
+        gc.set_threshold(200_000, 20, 100)
+        sys.setrecursionlimit(60_000)
+        threading.stack_size(256 * 1024 * 1024)
+        t = threading.Thread(target=work)
+        t.start()
+        t.join()
+    finally:
+        gc.set_threshold(*before[0])
+        sys.setrecursionlimit(before[1])
+        threading.stack_size(before[2])
     return box["rec"], box.get("text")
 
 
