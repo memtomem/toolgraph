@@ -17,7 +17,7 @@ filling it in.
 | Kind | Covers |
 | --- | --- |
 | `file_read`, `file_write` | Writing includes create, change, move and delete. |
-| `net_read` | HTTP GET, HEAD, OPTIONS; gRPC get, list, search. |
+| `net_read` | HTTP GET, HEAD, OPTIONS; gRPC get, list, search; AWS operations named get, list, describe or head, although many travel as POST. |
 | `net_write` | Every other send. A search or GraphQL query by POST is a `net_write`: the rule is the method, because the body leaves the machine. |
 | `db_read`, `db_write` | A database reached through a driver. A client library that speaks HTTP (Elasticsearch, OpenSearch, ClickHouse, InfluxDB) is a driver too. |
 | `exec` | Starts a program. |
