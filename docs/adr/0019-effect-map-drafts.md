@@ -144,6 +144,15 @@ ADR-0018 adds a second problem. DENY is inherited downward, so a row from
   on the parent.
 - **A flag that accepts the map's version for unpinned servers.** See decision 6.
 
+## Decided by the maintainer
+
+2026-12-30:
+
+- **Drafted rows load after one look at the file.** `ingest-manifest` is the one
+  acceptance. Confirming hundreds of rows one by one would bring back the work the
+  draft removes.
+- **The maps carry the project's licence**, Apache-2.0.
+
 ## What the maintainer may overrule
 
 - **Fixed programs.** `exec` of `git` is drafted as `exec:///git`, plus the governed

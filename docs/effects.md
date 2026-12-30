@@ -249,6 +249,9 @@ unpack to at most 512 MB, and a line to 16 MB. The digest in the report is the o
 the map was made with. `scripts/build_effect_map.py MAP.jsonl` checks a new map and
 writes it as the bundled file; with `--unchecked` it writes the second one.
 
+Both bundled maps have toolgraph's own licence, Apache-2.0, so you may use, share and
+correct them. They describe published packages and hold none of their code.
+
 **A map decides what counts as known. Use one only from a source you trust.**
 Its strings are still treated as untrusted: names and versions must have a
 strict form, a package with a malformed or repeated record is not used at all,
