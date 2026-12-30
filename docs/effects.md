@@ -166,9 +166,10 @@ The checked map describes 1,203 packages, 946 from npm and 257 from PyPI, and ab
 others the map gives the reason, such as "library, not a server" or "compiled
 program". It is one release's snapshot; servers in it move on.
 
-A reader went through every mapped package. 537 of the 730 npm servers and nearly
+A reader went through every mapped package. 718 of the 730 npm servers and nearly
 all of the PyPI ones that start were also run in a sandbox, and corrected by what
-they did there.
+they did there. The other 12 do not start in it: they need another operating
+system, a licence, an account or a service.
 
 ### How good the checked map is
 
@@ -188,12 +189,19 @@ Both tests are of 2026-12-30.
 
 How to read it:
 
-- **Servers the makers had not run themselves do worse.** Of the 35 npm servers, 27
-  had been run in the same sandbox, with other inputs, while the map was corrected:
-  the map has 669 of their 670 effects. On the other eight it has 73.8% (206 of 279),
-  50.2–96.8%, and one very large server, whose record says it was read in part, holds
-  58 of those 73 misses. 193 npm servers of the map were never run. For PyPI the
-  makers had run 28 of the 30.
+- **Running a server matters.** On the eight npm servers of this test that the makers
+  had not run themselves, the map had 73.8% (206 of 279). So 182 of the 194 servers
+  that had only been read were run too, and a second examiner tested 25 of those:
+
+  | 25 npm servers, 319 tools, 581 effects | Read only | Read and run |
+  | --- | --- | --- |
+  | Real effects the map has | 71.9%, 57.7–86.3% | **88.0%**, 79.6–95.7% |
+  | The same, settled | 78.1%, 63.9–92.5% | **91.2%**, 85.4–97.9% |
+  | Entries that are right | not measured | **97.0%** (291 of 300), 92.9–100% |
+
+  This key was sealed before the map was finished, but the makers had run all 25, with
+  other inputs. 16 of the misses left are entries the comparison could not read.
+- For PyPI the makers had run 28 of the 30.
 - "Named differently" for npm is 22 matches settled by hand under a rule written
   before. For PyPI it is two rules of [RECORD.md](../effect-mapper/RECORD.md): an AWS
   "list" call sent by POST is a `net_read`, a database client that speaks HTTP is
