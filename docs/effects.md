@@ -162,13 +162,13 @@ reader can make a tool count as known. The [unchecked map](#the-unchecked-map) o
 warnings for packages the first has no record of.
 
 The checked map describes 1,203 packages, 946 from npm and 257 from PyPI, and about
-47,000 tools. In 967 packages the tools are mapped, 71% of them completely. For the
+47,000 tools. In 967 packages the tools are mapped, 83% of them completely. For the
 others the map gives the reason, such as "library, not a server" or "compiled
 program". It is one release's snapshot; servers in it move on.
 
-A reader went through all PyPI packages and 569 of the 730 mapped npm packages. The
-other 161 (about 6,500 tools) hold only what the analyser found. All their tools
-count as partly known, so none of them passes `strict` because of the map.
+A reader went through every mapped package. 537 of the 730 npm servers and nearly
+all of the PyPI ones that start were also run in a sandbox, and corrected by what
+they did there.
 
 ### How good the checked map is
 
@@ -176,32 +176,34 @@ Tested on random servers whose names the makers of the map did not know. An
 examiner ran them in a sandbox with fake data, sealed the list of what their tools
 did, and only then opened the map. Intervals (95%) come from resampling servers.
 
-| | PyPI, 2026-12-30 | npm, 2026-12-30 | npm, 2026-12-26, an earlier version |
-| --- | --- | --- | --- |
-| Servers, tools, effects seen | 30, 312, 460 | 25, 460, 977 | 29, 532, 841 |
-| Real effects the map has | **88.0%** (405 of 460), 75.1–96.6% | **78.6%** (768 of 977), 61.3–93.4% | 91.4% (769 of 841), 82.3–99.4% |
-| Entries that are right | **97.9%** (374 of 382), 95.6–99.6% | **92.2%** (295 of 320), 83.8–98.4% | 99.4% (2,428 of 2,443), 98.5–100% |
-| "Complete" tools that miss an observed effect | 24 of 282 (8.5%), 2.8–18.0% | **0 of 227** | 8 of 417 (1.9%), 0.2–4.4% |
+| | npm | PyPI |
+| --- | --- | --- |
+| Servers, tools, effects seen | 35, 459, 949 | 30, 312, 460 |
+| Entries that are right | **98.6%** (365 of 370), 97.2–99.7% | **97.9%** (374 of 382), 95.6–99.6% |
+| Real effects the map has | **89.9%** (853 of 949), 77.2–98.5% | **88.0%** (405 of 460), 75.1–96.6% |
+| The same, after the examiner settled what is named differently | 92.2% (875 of 949), 79.8–99.4% | 97.2% (447 of 460), 93.1–99.8% |
+| "Complete" tools that miss an observed effect, settled | 2.6% (9 of 349) | 1.1% (3 of 282) |
+
+Both tests are of 2026-12-30.
 
 How to read it:
 
-- **PyPI: most misses are a difference of label.** The key wrote `net_write` for an
-  AWS "list" call sent by POST and `net_*` for a database client that speaks HTTP;
-  [RECORD.md](../effect-mapper/RECORD.md) calls them `net_read` and `db_*`. With
-  those two rules the map has 97.2% (447 of 460), 93.1–99.8%, and 3 of 282 complete
-  tools miss an effect. The makers had run 28 of these 30 servers in the sandbox
-  themselves. The faults found were corrected afterwards.
-- **npm: what the map misses is mostly in packages no reader finished.** 176 of the 206
-  real misses are in seven servers where the map has no entry from a reader. On
-  servers with such entries it has 95.3% (662 of 695), on the others 37.6% (106 of
-  282). This split was made after the test.
-- Two servers list tools the map does not have at all. For such a tool the draft
-  writes nothing, and it stays rejected under `strict`.
-- The goal is 90% found and 95% right. The npm part does not reach it.
+- **Servers the makers had not run themselves do worse.** Of the 35 npm servers, 27
+  had been run in the same sandbox, with other inputs, while the map was corrected:
+  the map has 669 of their 670 effects. On the other eight it has 73.8% (206 of 279),
+  50.2–96.8%, and one very large server, whose record says it was read in part, holds
+  58 of those 73 misses. 193 npm servers of the map were never run. For PyPI the
+  makers had run 28 of the 30.
+- "Named differently" for npm is 22 matches settled by hand under a rule written
+  before. For PyPI it is two rules of [RECORD.md](../effect-mapper/RECORD.md): an AWS
+  "list" call sent by POST is a `net_read`, a database client that speaks HTTP is
+  `db_*`.
+- An earlier version of the npm map had 78.6% (768 of 977): 161 of its packages had
+  not been read. That is why they were read and it was tested again.
+- What the tests found was corrected afterwards, and that was not tested again.
 - A map entry counts as a hit when it says the same thing or something wider, for
-  example `<configured>` for the host that configuration picked. In the later test
-  the automatic comparison alone gives 70.5% (689 of 977); the examiner settled the
-  rest by hand, some of it after opening the map.
+  example `<configured>` for the host that configuration picked. Counting only
+  identical targets gives 72.6% for npm and 61.1% for PyPI.
 - Each test had one examiner and few servers, so the intervals are wide.
 - It holds for servers that start in a sandbox. Servers that need a desktop app,
   a device or a real account could not be tested.
@@ -227,11 +229,11 @@ server seems to read any file, the draft says so.
 - it is used only when the checked map has no record of the package at all.
 
 **How good it is:** much weaker than the checked map. The analyser alone was scored
-against the answer keys of both sandbox tests, with none of the readers' work:
+against the answer keys of two earlier npm tests, with none of the readers' work:
 
 | | Result | 95% interval |
 |---|---|---|
-| Real effects it found, on the 29 servers of the test above | 41% (348 of 841) | 20–69% |
+| Real effects it found, on 29 npm servers | 41% (348 of 841) | 20–69% |
 | Real effects it found, on 43 servers of an earlier test | 76% (828 of 1,089) | 59–88% |
 | Entries that are right | about 92% | 87–97% |
 
