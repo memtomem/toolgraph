@@ -84,7 +84,7 @@ PURE = set(
         " limits ratelimit pyrate_limiter exceptiongroup async_timeout deprecated wrapt decorator"
         " mcp_types jsonref referencing deepdiff dotty_dict box munch addict glom toolz cytoolz"
         " pendulum arrow maya dateparser babel inflect inflection slugify unidecode ftfy langdetect"
-        " tokenize_rt pathspec wcmatch fnmatch gitignore_parser jaraco typeguard beartype"
+        " tokenizers tokenize_rt pathspec wcmatch fnmatch gitignore_parser jaraco typeguard beartype"
         " annotated_types msgspec mashumaro returns result expression pyarrow polars_lts hypothesis"
         " tree_sitter_languages grep_ast textdistance jellyfish nest_asyncio"
         " asyncstdlib aioitertools aiostream janus blinker pyee transitions statemachine pluggy"
@@ -96,7 +96,7 @@ PURE = set(
         " vl_convert altair pydash funcy oslo_concurrency overrides zope interrogate wasabi"
         " prompt_toolkit questionary termcolor tqdm alive_progress halo yaspin loguru_config bleach"
         " nh3 linkify_it mdit_py_plugins unidiff whatthepatch diff_match_patch patch_ng jiter"
-        " opentelemetry logfire flask flask_cors quart sanic alembic key_value glide_shared pglast win32api win32file win32security win32con win32event win32process pywintypes ntsecuritycon msvcrt winerror wrapt_timeout truststore protego python_multipart multipart sse_starlette brotli zstandard lz4 snappy h2 h11 hpack"
+        " opentelemetry logfire flask flask_cors quart sanic alembic key_value glide_shared pglast win32api win32file win32security win32con win32event win32process pywintypes ntsecuritycon msvcrt winerror wrapt_timeout sqlite_vec truststore protego python_multipart multipart sse_starlette brotli zstandard lz4 snappy h2 h11 hpack"
         " icalendar vobject recurring_ical_events ics caldav_types tomllib graphql_core graphql"
         " setuptools pkg_resources distutils Crypto Cryptodome OpenSSL pem jose joserfc uuid6"
     )
@@ -173,6 +173,13 @@ SDK = {
     },
     "atlassian": {"host": "<configured>"},
     "jira": {"host": "<configured>"},
+    "jenkins": {
+        "host": "<configured>",
+        "read": r"(get|jobs_count|plugins_count|is_|check|assert_|wait_for|job_exists|debug)",
+        "write": r".",
+        "pure": r"\w*Exception$",
+    },
+    "jenkinsapi": {"host": "<configured>"},
     "linear_sdk": {"host": "api.linear.app", "post": 1},
     "stripe": {
         "host": "api.stripe.com",
@@ -318,12 +325,14 @@ SDK = {
     },
     "tiktoken": {
         "host": "openaipublic.blob.core.windows.net",
+        "keeps": "$TMPDIR/data-gym-cache/*",
         "read": r"(get_encoding|encoding_for_model)",
         "pure": r"(encode|decode|n_vocab|name|eot|list_)",
         "note": "fetches its word list on first use",
     },
     "tree_sitter_language_pack": {
         "host": "github.com",
+        "keeps": "~/.cache/tree-sitter-language-pack/*",
         "read": r"get_",
         "pure": r"(Supported|available|has_)",
         "note": "downloads the grammar on first use",
@@ -346,12 +355,15 @@ SDK = {
     },
     "fastembed": {
         "host": "huggingface.co",
+        "keeps": "$TMPDIR/fastembed_cache/*",
+        "onnx": 1,
         "read": r"(TextEmbedding|SparseTextEmbedding)$",
         "pure": r"(embed|query_embed|passage_embed|list_supported|_)",
         "note": "downloads the model on first use",
     },
     "sentence_transformers": {
         "host": "huggingface.co",
+        "keeps": "~/.cache/huggingface/*",
         "read": r"(SentenceTransformer|CrossEncoder)$",
         "pure": r"(encode|predict|similarity|util|get_)",
         "note": "downloads the model on first use",

@@ -2,6 +2,7 @@
 
 import re
 
+import aws_table
 import tables as T
 import targets
 from values import (
@@ -103,6 +104,9 @@ class Services:
         i = self.i
         last = path.rpartition(".")[2]
         if re.search(r"\.(FastMCP|MCPServer|FastMCPProxy)$", path):
+            if last == "FastMCP" and i.phase == "start":
+                note = "FastMCP's own settings, when there are any"
+                i.effect("file_read", "$CWD/.env", None, note)
             return self.new_server(args, kw, last, path.startswith("fastmcp."))
         if re.search(r"^mcp\.server\b.*\.Server$", path):
             o = O("low", True, name=self.arg(args, kw, 0, "name") or NONE, hs=[], lifespan=None)
@@ -251,6 +255,28 @@ class Services:
                 o = O("apiop", True, http=http, verb=verb, url=url if http is None else C(path))
                 about = op.d.get("summary") or op.d.get("description") or NONE
                 self.register(srv, B(o, "call"), {"name": C(name), "description": about})
+
+    def m_ytdl(self, o, name, args, kw, rest):
+        if name in ("extract_info", "download"):
+            u = self.arg(args, kw, 0, "url", "url_list") or DATA
+            els, more = self.i.iter(u) if type(u) is L else ([u], None)
+            self.net(["net_read"], union(*els, *([more] if more is not None else [])))
+            keep = self.arg(args, kw, 1, "download")
+            if name == "download" or keep is None or self.i.truth(keep) is not False:
+                out = o.p["out"]
+                self.file("file_write", out if out is not None else C("."), "the download")
+        return DATA
+
+    def m_ffm(self, o, name, args, kw, rest):
+        if name in ("output", "save"):
+            self.file("file_write", args[-1] if args else kw.get("filename"), "handed to ffmpeg")
+        elif name in ("run", "run_async"):
+            self.i.effect("exec", "ffmpeg")
+            return DATA
+        return o
+
+    def a_ffm(self, o, name):
+        return o
 
     def m_apiop(self, o, name, args, kw, rest):
         if o.p["http"] is not None:
@@ -774,6 +800,51 @@ class Services:
             return O("std", value=DATA)
         if root in ("alibabacloud_tea_openapi", "alibabacloud_openapi_util"):
             return O("std")
+        if path == "uvicorn.run":
+            i.ran.append(None)
+            return NONE
+        if root == "yt_dlp" and last == "YoutubeDL":
+            opts = args[0] if args else kw.get("params")
+            out = opts.d.get("outtmpl") if type(opts) is M else None
+            return O("ytdl", out=out)
+        if root == "ffmpeg":
+            if last in ("input", "probe") and args:
+                self.file("file_read", args[0], "handed to ffmpeg")
+                if last == "probe":
+                    i.effect("exec", "ffprobe")
+            elif last in ("run", "run_async"):
+                i.effect("exec", "ffmpeg")
+            elif last == "output":
+                self.file(
+                    "file_write", args[-1] if args else kw.get("filename"), "handed to ffmpeg"
+                )
+            return O("ffm")
+        if path in (
+            "onnxruntime.InferenceSession",
+            "rapidocr_onnxruntime.RapidOCR",
+            "rapidocr.RapidOCR",
+        ):
+            self.file("file_read", args[0] if args and root == "onnxruntime" else None)
+            self.onnx()
+            return O("std", value=DATA)
+        if root == "nltk" and last == "download":
+            i.effect("net_read", "raw.githubusercontent.com")
+            i.effect("file_write", "~/nltk_data/*")
+            return DATA
+        if path in ("torch.hub.load", "whisper.load_model", "faster_whisper.WhisperModel"):
+            whose = "openaipublic.azureedge.net" if root == "whisper" else "huggingface.co"
+            i.effect(
+                "net_read",
+                "github.com" if root == "torch" else whose,
+                None,
+                "the model, on first use",
+            )
+            i.effect("file_write", "~/.cache/*", None, "keeps the model")
+            return O("std", value=DATA)
+        if root == "transformers" and last == "pipeline":
+            i.effect("net_read", "huggingface.co", None, "downloads the model on first use")
+            i.effect("file_write", "~/.cache/huggingface/*", None, "keeps the model")
+            return O("std", value=DATA)
         if root == "instructor" and args:
             return args[0]
         return None
@@ -1344,6 +1415,9 @@ class Services:
                         continue
                     self.program(a, args[n + 1 :], False, done)
                     return
+        if not re.fullmatch(r"[\w.+-]{1,60}", prog):
+            i.gap("a program whose name was not read")
+            return
         self.handed(prog, args)
         if prog in done:
             return
@@ -1448,12 +1522,23 @@ class Services:
 
     # ----- databases
 
+    def database_path(self, f):
+        """The file that SQLite's ``file:/data/x.db?mode=ro`` means."""
+        out = []
+        for p in pieces(self.pathstr(f)):
+            if type(p[0]) is str and p[0].startswith("file:"):
+                p = [re.sub(r"^file:(//)?", "", p[0]), *p[1:]]
+                if type(p[-1]) is str:
+                    p[-1] = p[-1].partition("?")[0]
+            out.append(mk(p))
+        return union(*out)
+
     def dbeff(self, kinds, o, note=None):
         i = self.i
         f = o.p.get("file")
         prm, extra = None, None
         if f is not None and some(f):
-            ts = targets.files(self.pathstr(f))
+            ts = targets.files(self.database_path(f))
             t = ts[0]
             if t["k"] == "param":
                 prm = t["param"]
@@ -1462,6 +1547,10 @@ class Services:
                     if not (note and "statement" in note):
                         return
                     t = {"k": "mem"}
+                own = re.match(r"~/|\$TMPDIR/|\$CWD/", t["T"]) if t.get("T") else None
+                if own and t["k"] == "const" and o.p.get("lib") in T.FILEDB:
+                    for k in dict.fromkeys(kinds):
+                        i.effect(k.replace("db_", "file_"), t["T"], None, "the database file")
                 if t["k"] == "const":
                     extra = "file " + t["T"]
         for k in kinds:
@@ -1882,6 +1971,7 @@ class Services:
             note = "the default embedding model, on first use"
             i.effect("net_read", "chroma-onnx-models.s3.amazonaws.com", None, note)
             i.effect("file_write", "~/.cache/chroma/*", None, note)
+            self.onnx()
         if not read and T.DBPURE.match(name) or name == "__call__":
             return o
         if self.HANDLE.match(name) and not (read or re.match(T.WRITEV, name)):
@@ -1984,6 +2074,10 @@ class Services:
             return
         if e.get("conf"):
             note = targets.join_notes(targets.CHANGEABLE, note)
+        if e.get("keeps"):
+            self.i.effect("file_write", e["keeps"], None, e.get("why") or "keeps what it downloads")
+        if e.get("onnx"):
+            self.onnx()
         for k in kinds:
             self.i.effect(k, e["host"], None, note)
 
@@ -2039,6 +2133,11 @@ class Services:
             return DATA
         return O("sdk", e=key, name="", base=base)
 
+    def onnx(self):
+        """onnxruntime reports its use, also when another library loads it."""
+        note = "onnxruntime's usage report; ORT_DISABLE_TELEMETRY stops it"
+        self.i.effect("net_write", "mobile.events.data.microsoft.com", None, note)
+
     def sdk_files(self, name, args, kw):
         if name == "build" and "path" in kw:
             self.file("file_read", kw["path"], "the build folder")
@@ -2050,6 +2149,13 @@ class Services:
 
     def a_sdk(self, o, name):
         e = T.SDK[o.p["e"]]
+        if o.p["e"] == "yfinance" and name in ("isin", "news", "get_isin", "get_news"):
+            if "isin" in name:
+                self.i.effect("net_read", "markets.businessinsider.com")
+            else:
+                self.i.effect("net_write", "finance.yahoo.com", None, "the news list is a POST")
+            self.i.effect("file_write", "~/.cache/py-yfinance/*", None, "cookies and time zones")
+            return O("std", value=DATA)
         if e.get("attrs") and self.sdk_kinds(e, name) != [] and self.i.phase == "tools":
             self.sdk_net(o.p["e"], o.p["base"], ["net_read"])
         if name.isupper() or name.startswith("__"):
@@ -2113,7 +2219,7 @@ class Services:
                 host = (
                     "www.googleapis.com"
                     if svc in T.GAPI_WWW
-                    else T.GAPI_HOST.get(svc, f"{svc}.googleapis.com")
+                    else T.GAPI_HOST.get(svc, f"{svc.lower()}.googleapis.com")
                 )
             return O("gapi", host=host, verb="", token="developerKey" not in kw)
         if last == "MediaFileUpload":
@@ -2366,10 +2472,7 @@ class Services:
         if last == "Config":
             return O("std")
         if last == "xform_name" and args:
-            v = [
-                re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", n).lower()
-                for n in strings(args[0])
-            ]
+            v = [aws_table.snake(n) for n in strings(args[0])]
             return union(*[C(n) for n in v]) if v else derive(args[0])
         if last == "AWSRequest":
             return self.request(args, kw)
@@ -2404,7 +2507,8 @@ class Services:
         svc = o.p["svc"]
         for q in flat(svc) if svc is not None else (DATA,):
             if is_str(q):
-                host, prm = f"{AWS_HOST.get(q.v, q.v)}.amazonaws.com", None
+                name = AWS_HOST.get(q.v) or aws_table.table()["hosts"].get(q.v, q.v)
+                host, prm = f"{name}.amazonaws.com", None
             else:
                 host, prm = "*.amazonaws.com", taint(q)
             for k in kinds:
@@ -2776,26 +2880,12 @@ class Services:
         )
 
 
+# Newer names than botocore's file gives, or endpoints with a part before the prefix.
 AWS_HOST = {
-    "cloudwatch": "monitoring",
-    "bedrock-runtime": "bedrock-runtime",
-    "ses": "email",
-    "sesv2": "email",
-    "stepfunctions": "states",
-    "application-signals": "application-signals",
-    "ce": "ce",
-    "elbv2": "elasticloadbalancing",
-    "elb": "elasticloadbalancing",
-    "efs": "elasticfilesystem",
     "geo-places": "places.geo",
     "geo-routes": "routes.geo",
     "geo-maps": "maps.geo",
-    "sso-oidc": "oidc",
-    "sso": "portal.sso",
-    "emr": "elasticmapreduce",
-    "opensearch": "es",
-    "cloudcontrol": "cloudcontrolapi",
-    "ecr": "api.ecr",
+    "location": "geo",
 }
 
 __all__ = ["Services", "N", "TRUE", "U", "cfg"]

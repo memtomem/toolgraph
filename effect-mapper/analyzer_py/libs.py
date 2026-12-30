@@ -9,6 +9,7 @@ import json
 import re
 import tomllib
 
+import aws_table
 import tables as T
 import targets
 from services import Services
@@ -952,6 +953,9 @@ class Libs(Services):
     def setitem(self, o, key, v):
         if o.t == "handlers":
             self.set_handler(o.p["server"], key, v)
+        elif o.t == "env":  # the program sets a variable that another part of it reads
+            for n in strings(key) if key is not None else ():
+                self.i.environ[n] = v
         elif o.t == "regdict":
             self.add_tool(o.p["server"], v, {"name": key} if key is not None else {})
         elif o.t == "doc":
@@ -1185,7 +1189,7 @@ class Libs(Services):
         if root in ("boto3", "botocore", "aioboto3", "types_boto3") and "Client" in last:
             return O("aws", svc=None)
         if last == "ArgumentParser":
-            return O("argparse")
+            return O("argparse", True, opts={}, subs=[], defaults={})
         return None
 
     def canon(self, path):
@@ -1211,6 +1215,9 @@ class Libs(Services):
             return cfg()
         if names_ == ["HOME"] or names_ == ["USERPROFILE"]:
             return C("~")
+        own = self.i.environ.get(names_[0])
+        if own is not None:
+            return union(own, cfg(names_[0]))
         fixed = {"APPDATA": "~/AppData/Roaming", "LOCALAPPDATA": "~/AppData/Local"}
         fixed |= {"XDG_CONFIG_HOME": "~/.config", "XDG_DATA_HOME": "~/.local/share"}
         fixed |= {"XDG_CACHE_HOME": "~/.cache", "XDG_STATE_HOME": "~/.local/state"}
@@ -1295,7 +1302,8 @@ class Libs(Services):
         if root == "builtins":
             return self.builtin(tail, args, kw, star, rest)
         two = ".".join(path.split(".")[:2])
-        if root in T.STDLIB or root in T.PURE or two in T.PURE:
+        grammar = root.startswith("tree_sitter_") and root != "tree_sitter_language_pack"
+        if root in T.STDLIB or root in T.PURE or two in T.PURE or grammar:
             last = path.rpartition(".")[2]
             i.callbacks(args, kw)
             if last[:1].isupper() or last.startswith("create_") or last in ("get_event_loop",):
@@ -1571,6 +1579,15 @@ class Libs(Services):
                 for q in flat(a0):
                     i.setattr(q, n, args[2])
             return NONE
+        aws = [q for q in flat(a0) if type(q) is O and q.t == "aws"] if a0 is not None else []
+        if name == "dir" and aws:  # the methods of a boto3 client
+            ops = aws_table.table()["operations"]
+            found = [n for v in strings(aws[0].p["svc"]) for n in ops.get(v, "").split()]
+            return (
+                L([C(n) for n in found])
+                if found
+                else L([], gap("the operations of an AWS service"))
+            )
         if name in ("dir", "vars", "locals", "globals"):
             if name == "globals":
                 return M(i.frames[-1].mod.at)
@@ -2209,11 +2226,21 @@ class Libs(Services):
             self.file("file_write", self.arg(args, kw, 1, "dst"))
             return NONE
         if name == "open":
-            flags = (
+            flags = args[1] if len(args) > 1 else kw.get("flags")
+            names_ = (
+                [q.path.rpartition(".")[2] for q in flat(flags) if type(q) is X] if flags else []
+            )
+            text = (
                 i.text(i.node.args[1]) if type(i.node) is ast.Call and len(i.node.args) > 1 else ""
             )
-            write = re.search(r"O_(WRONLY|RDWR|CREAT|APPEND)", flags)
-            self.file("file_write" if write else "file_read", a0)
+            names_ += re.findall(r"O_\w+", text)
+            known = names_ or const(flags or NONE) == 0
+            if set(names_) & {"O_WRONLY", "O_RDWR", "O_CREAT", "O_APPEND", "O_TRUNC"}:
+                self.file("file_write", a0)
+            elif known:
+                self.file("file_read", a0)
+            else:  # as an ``opener`` it gets the flags of the open() that calls it
+                i.gap("a file opened with flags that were not read")
             return O("file", path=self.pathstr(a0) if a0 is not None else DATA)
         if name == "fdopen":
             return O("file", path=DATA)

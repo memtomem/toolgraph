@@ -123,7 +123,7 @@ class Env:
 
 
 class Frame:
-    __slots__ = ("fn", "env", "mod", "rets", "yields", "loops", "me", "began")
+    __slots__ = ("fn", "env", "mod", "rets", "yields", "loops", "me", "began", "clock")
 
     def __init__(self, fn, env, mod, me=None):
         self.fn, self.env, self.mod, self.me = fn, env, mod, me
@@ -181,6 +181,9 @@ class Interp:
         self.sinks = []
         self.heard = None
         self.stems = {}
+        self.made = {}
+        self.environ = {}
+        self.needs = frozenset()
         self.sowing = False
         self.lifespans = []
         self.toolobjs = []
@@ -195,6 +198,7 @@ class Interp:
         self.commands = []
         self.inmodule = 0
         self.progress = 0
+        self.clock = time.monotonic()
         self.relay = False
         self.timed = False
         self.logged = 0
@@ -319,13 +323,19 @@ class Interp:
         if name.startswith("src."):
             tries += [name[4:], *[".".join([*at[:n], name[4:]]) for n in range(len(at), 0, -1)]]
         root = name.partition(".")[0]
-        if root in self.lib.known_roots():
-            return name
+        if root in self.lib.known_roots() or root.lower() in self.needs:
+            return name  # a library, also when a file of the package has its name
+
+        def is_ours(t):
+            m = self.find(t)
+            return m is not None and m.file is not None and m is not mod
+
         for t in tries:
-            if self.find(t) is not None and self.find(t).file is not None:
+            if is_ours(t):
                 return t
         same = self.stems.get(root, ())  # a folder of the package that the program puts on sys.path
-        return f"{same[0]}{name[len(root) :]}" if len(same) == 1 and self.find(same[0]) else name
+        full = f"{same[0]}{name[len(root) :]}" if len(same) == 1 else name
+        return full if is_ours(full) else name
 
     def rel(self, f, base, lib):
         if lib:
@@ -598,17 +608,37 @@ class Interp:
         ends = []
         self.cond += 1
         EPOCH[1] = self.cond
-        if self.narrow(st.test, True) and self.block(st.body):
-            ends.append(dict(env.vars))
-        self.setvars(env, before)
-        if (self.narrow(st.test, False) or doubt) and self.block(st.orelse):
-            ends.append(dict(env.vars))
+        main = self.phase == "start" and self.entry()
+        whole, parts = self.cur, []
+        for yes, body in ((True, st.body), (False, st.orelse)):
+            self.setvars(env, before)
+            ran = len(self.ran)
+            part = self.cur = Col() if main else whole
+            try:
+                falls = (self.narrow(st.test, yes) or doubt and not yes) and self.block(body)
+            except BaseException:
+                whole.add(part)
+                raise
+            finally:
+                self.cur = whole
+            parts.append((part, len(self.ran) > ran, falls))
+            if falls:
+                ends.append(dict(env.vars))
+        if main:  # another command of the program is not the start of the server
+            served = any(r for _, r, _ in parts)
+            for part, r, falls in parts:
+                if r or not served and (falls or not ends):
+                    whole.add(part)
         self.cond -= 1
         EPOCH[1] = self.cond
         if not ends:
             return False
         self.setvars(env, self.merge(ends))
         return True
+
+    def entry(self):
+        """Whether the program is still in its first functions, where it picks what to do."""
+        return not self.inmodule and 0 < sum(f.fn is not None for f in self.frames) <= 3
 
     def quits(self, st):
         return type(st) is ast.Expr and self.no_return(st.value)
@@ -1308,9 +1338,11 @@ class Interp:
 
     def pace(self):
         """Leaves work that start-up does on the side, such as filling an index."""
+        self.clock = time.monotonic()
         calls = [f for f in self.frames if f.fn is not None and f.began]
         for f in calls[2:]:
-            if self.steps - max(f.began, self.progress) > 450_000:
+            work = self.steps - max(f.began, self.progress)
+            if work > 450_000 or work > 50_000 and self.clock - f.clock > 3:
                 raise CutShort(f)
 
     # ----- expressions
@@ -1320,7 +1352,7 @@ class Interp:
         if self.steps & 255 == 0:
             if time.monotonic() > self.deadline:
                 raise Budget
-            if self.steps & 4095 == 0 and self.phase == "start":
+            if self.steps & 1023 == 0 and self.phase == "start":
                 self.pace()
         f = self.EV.get(type(e))
         return f(e) if f is not None else DATA
@@ -1943,6 +1975,9 @@ class Interp:
 
     def inst_attr(self, obj, name):
         v = obj.at.get(name)
+        if type(v) is D and v.k == "gap" and self.phase == "tools":
+            ann = next((a for q in obj.cls.mro for n, a in q.ann if n == name), None)
+            v = self.typed(ann, obj.cls.mod) or v
         if v is not None:
             if self.kids.get(name, 0) > 1 and self.phase == "tools":
                 return self.late(v, name)
@@ -2245,6 +2280,7 @@ class Interp:
         at = len(self.frames) - 1
         outer, self.cut = self.cut, 1 << 30
         steps = fr.began = self.steps
+        fr.clock = self.clock
         cond = self.cond
         try:
             if type(node) is ast.Lambda:
@@ -2373,7 +2409,7 @@ class Interp:
                 self.cur.add(hit[1])
                 return hit[0]
         new, _ = k.find("__new__")
-        inst = I(k)
+        inst = self.made[id(k)] = I(k)
         if type(new) is F and self.active.get(id(new.node), 0) < 1:
             got = self.call(new, [k, *args], kw, star, rest)
             mine = [q for q in flat(got) if type(q) is I]

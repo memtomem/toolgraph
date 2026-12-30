@@ -173,10 +173,11 @@ class P(V):
 
 
 class U(V):
-    __slots__ = ("vs",)
+    __slots__ = ("vs", "key")
 
     def __init__(self, vs):
         self.vs = vs
+        self.key = None  # what ``fp`` gave, when no part of it can change
 
 
 NONE, TRUE, FALSE = C(None), C(True), C(False)
@@ -201,6 +202,9 @@ def gap(why):
     return _known.setdefault(("g", why), D("gap", None, why))
 
 
+_FIXED = frozenset((C, D, S, X, I, K, N))
+
+
 def fp(v, d=0):
     """A key that is equal for values that behave alike."""
     t = type(v)
@@ -213,7 +217,12 @@ def fp(v, d=0):
     if t is X:
         return ("x", v.path)
     if t is U:
-        return ("u", frozenset(fp(q, d + 1) for q in v.vs))
+        if v.key is None:
+            key = ("u", frozenset([fp(q, d + 1) for q in v.vs]))
+            if any(type(q) not in _FIXED for q in v.vs):
+                return key
+            v.key = key
+        return v.key
     if t is F:
         return ("f", id(v.node), id(v.env), fp(v.me, d + 1) if v.me is not None else 0)
     if t is L:

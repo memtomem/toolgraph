@@ -55,7 +55,7 @@ def pick(alts):
         fixed = []
     if fixed:
         if len(fixed) > 6 and "." in fixed[0]["T"] and "/" not in fixed[0]["T"]:
-            fixed = [fixed[0] | {"note": f"one of {len(fixed)} hosts in the code"}]
+            fixed = [family(fixed)]
         if conf:
             fixed = [a | {"note": join_notes(a.get("note"), CHANGEABLE)} for a in fixed]
         return fixed
@@ -63,6 +63,16 @@ def pick(alts):
         if found := [a for a in alts if a["k"] == k]:
             return found[:1]
     return alts[:1]
+
+
+def family(alts):
+    """Many hosts from one table (a language, a country): the usual one, else their common end."""
+    note = f"one of {len(alts)} hosts in the code"
+    usual = [a for a in alts if re.match(r"(www|en|api|us|global)\.", a["T"])]
+    ends = {a["T"].partition(".")[2] for a in alts}
+    if usual or len(ends) > 1:
+        return (usual or alts)[0] | {"note": note}
+    return alts[0] | {"T": "*." + ends.pop(), "note": note}
 
 
 CHANGEABLE = "default; config can change it"

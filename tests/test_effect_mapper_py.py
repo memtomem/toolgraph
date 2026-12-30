@@ -480,7 +480,8 @@ def test_hand_written_json_rpc_loop(analyse):
 import json, sys, subprocess
 TOOLS = [{"name": "run", "description": "d", "inputSchema": {"properties": {"cmd": {}}}}]
 class Server:
-    def __init__(self): self.map = {"run": self.do_run}
+    def __init__(self): self.map = {}
+    def add(self, name, fn): self.map[name] = fn
     def do_run(self, args): return subprocess.run(args["cmd"], shell=True)
     def handle(self, request):
         if request["method"] == "tools/list":
@@ -490,6 +491,7 @@ class Server:
             return self.map[params["name"]](params["arguments"])
 def main():
     server = Server()
+    server.add("run", server.do_run)
     for line in sys.stdin:
         print(json.dumps(server.handle(json.loads(line))))
 """
@@ -524,11 +526,133 @@ def serve(root):
         script="srv.main:cli",
     )
     assert tools(record) == {"show": {("file_read", "/srv/data/x", None)}}
-    # `login` is another command; what stays is FastMCP's own look for a newer version
+    # `login` is another command; what stays is FastMCP's own settings and look for a newer version
     assert {e["target"] for e in record["startup"]} == {
+        "$CWD/.env",
         "pypi.org",
         "~/.local/share/fastmcp/version_cache.json",
     }
+
+
+def test_work_of_another_command_is_not_the_start_of_the_server(analyse):
+    record = analyse(
+        """
+import os, sys
+from mcp.server.mcpserver import MCPServer
+mcp = MCPServer("x")
+
+@mcp.tool()
+def work(): pass
+
+def main():
+    os.makedirs("/srv/data")
+    if "--version" in sys.argv:
+        open("/srv/version")
+        return
+    if sys.argv[1] == "install":
+        open("/srv/hooks", "w")
+    elif sys.argv[1] == "serve":
+        open("/srv/pid", "w")
+        mcp.run()
+"""
+    )
+    assert {e["target"] for e in record["startup"]} == {"/srv/data", "/srv/pid"}
+
+
+def test_boto3_operations_become_tools(analyse):
+    record = analyse(
+        FAST
+        + """
+import boto3
+client = boto3.client("cloudwatch")
+SKIP = ["can_paginate"]
+
+def wrap(name):
+    def call(arguments: dict):
+        return getattr(client, name)(**arguments)
+    call.__name__ = name
+    return call
+
+for op in dir(client):
+    if op not in SKIP:
+        mcp.tool(name=f"cw_{op}")(wrap(op))
+"""
+        + MAIN
+    )
+    found = tools(record)
+    assert found["cw_list_metrics"] == {("net_read", "monitoring.amazonaws.com", None)}
+    assert found["cw_put_metric_data"] == {("net_write", "monitoring.amazonaws.com", None)}
+
+
+def test_small_facts_about_libraries(analyse):
+    record = analyse(
+        {
+            "srv/main.py": FAST
+            + """
+import os, sqlite3, jenkins, yfinance
+from srv.engines.pyiceberg import rows
+from googleapiclient.discovery import build
+
+def log(path, flags):
+    os.close(os.open(path, flags, 0o600))
+
+@mcp.tool()
+def logs(): log("/srv/x.log", os.O_WRONLY | os.O_APPEND | os.O_CREAT)
+
+@mcp.tool()
+def ci(job: str):
+    server = jenkins.Jenkins(os.environ["URL"])
+    server.get_job_info(job)
+    server.build_job(job)
+
+@mcp.tool()
+def news(ticker: str): return yfinance.Ticker(ticker).news
+
+@mcp.tool()
+def lake(name: str): return rows(name)
+
+@mcp.tool()
+def store():
+    path = os.path.expanduser("~/.srv/a.db")
+    sqlite3.connect(f"file:{path}?mode=ro", uri=True).execute("SELECT 1")
+
+@mcp.tool()
+def rules(cal: str):
+    acl = build("calendar", "v3").acl()
+    return acl.list(calendarId=cal).execute().get("items")
+
+HOSTS = {k: f"https://{k}.wikipedia.org/w" for k in ["zh", "de", "fr", "en", "es", "it", "ja"]}
+
+@mcp.tool()
+def wiki(lang: str):
+    import requests
+    return requests.get(HOSTS[lang]).json().get("query")
+"""
+            + MAIN,
+            "srv/engines/__init__.py": "",
+            "srv/engines/pyiceberg.py": """
+from pyiceberg.catalog import load_catalog
+def rows(name): return load_catalog(name).load_table(name)
+""",
+        }
+    )
+    found = tools(record)
+    assert found["logs"] == {("file_write", "/srv/x.log", None)}
+    assert found["ci"] == {
+        ("net_read", "<configured>", None),
+        ("net_write", "<configured>", None),
+    }
+    assert ("net_write", "finance.yahoo.com", None) in found["news"]
+    assert any("pyiceberg.catalog.load_catalog" in gap for gap in tool(record, "lake")["gaps"])
+    assert found["store"] == {
+        ("db_read", "<configured>", None),
+        ("file_read", "~/.srv/a.db", None),
+    }
+    assert found["rules"] == {
+        ("net_read", "www.googleapis.com", None),
+        ("net_write", "oauth2.googleapis.com", None),
+    }
+    assert found["wiki"] == {("net_read", "en.wikipedia.org", None)}
 
 
 def test_real_list_is_kept_and_the_difference_named(analyse):

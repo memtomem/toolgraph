@@ -616,11 +616,12 @@ def by_hand(ip, note):
                 if any(
                     type(n) is ast.Constant and n.value == "tools/call" for n in ast.walk(f.node)
                 ):
-                    found.append(
-                        f
-                        if type(v) is F
-                        else f.bind(ip.scratch(lambda v=v: ip.make(v, [], {}, None, DATA)))
-                    )
+                    if type(v) is K:
+                        me = ip.made.get(id(v))  # the one start-up made, with its tools
+                        if me is None:
+                            me = ip.scratch(lambda v=v: ip.make(v, [], {}, None, DATA))
+                        f = f.bind(me)
+                    found.append(f)
     tools = []
     for f in found[:4]:
 
@@ -725,6 +726,7 @@ def dispatched(ip, f):
 def new_interp(pkg, deps, end):
     ip = Interp(pkg.root, pkg.paths, deps, end)
     ip.stems = pkg.stems()
+    ip.needs = {re.sub(r"[-.]", "_", n).lower() for n in pkg.needs}
     return ip
 
 
@@ -764,6 +766,10 @@ def start(ip, mod, fn, deadline, main=False, more=()):
                         ip.call(q, [], {})
     except (Budget, CutShort):
         ip.timed = True
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError) as exc:
+        if os.environ.get("DEBUG"):
+            raise
+        ip.errors.append(f"start-up was not followed to its end ({type(exc).__name__})")
     except RecursionError:
         ip.errors.append("the code is nested too deep to follow")
     ip.spent = ip.cost
@@ -926,7 +932,8 @@ def analyze(folder, deps=None, real=None, meta=None, want_slices=False):
         adds = [r for r in rels if REGISTERS.search(texts[r]) or "FastMCP(" in texts[r]][:150]
         if rels:
             mods = [pkg.module(root / r) for r in dict.fromkeys([rels[0], *adds])]
-            attempt("direct " + rels[0], mods[0], None, share=0.6, more=mods[1:])
+            if not (best and best[1].timed):  # with little time left, straight to the next step
+                attempt("direct " + rels[0], mods[0], None, share=0.6, more=mods[1:])
         if rels and not (best and best[2]):
             attempt("direct " + rels[0], mods[0], None, sow=True, share=0.6, more=mods[1:])
     if best is None:
@@ -1063,6 +1070,10 @@ def run_tool(ip, t, seconds):
         t.run()
     except Budget:
         col.gaps["analysis budget reached"] = 1
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError) as exc:
+        if os.environ.get("DEBUG"):
+            raise
+        col.gaps[f"the analyser failed here ({type(exc).__name__})"] = 1
     except RecursionError:
         col.gaps["recursion limit reached"] = 1
     ip.cur = col

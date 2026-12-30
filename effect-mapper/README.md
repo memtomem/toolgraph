@@ -73,6 +73,7 @@ python3 analyzer_py/analyze.py <folder>    # one package; --slices DIR, --deps <
 | `values.py`, `interp.py` | The interpreter: values that say where they come from, both sides of an open branch |
 | `libs.py`, `services.py` | What the built-ins, the standard library and other libraries do |
 | `tables.py` | The same as data: hosts, method names, functions that open files. Most fixes go here |
+| `aws.json.gz`, `aws_table.py` | The operations and host names of AWS services, taken from botocore, and the script that makes the file |
 | `targets.py` | From a value to the path, host, program or kind of SQL a record names |
 | `analyze.py`, `run_all.py` | Entry points, the tool list, cleaning up, slices; many packages in processes |
 
